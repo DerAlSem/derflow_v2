@@ -138,14 +138,17 @@ def remembered(path):
 
 
 def remember(path, doc):
+    """True — файл записан; False — каталог состояния не поддался, и событие
+    этого хода не подано: напечатанное без памяти вернулось бы каждым ходом."""
     try:
         os.makedirs(os.path.dirname(path), exist_ok=True)
         tmp = path + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(doc, f)
         os.replace(tmp, path)                  # атомарно
+        return True
     except OSError:
-        pass
+        return False
 
 
 def main():
@@ -171,15 +174,20 @@ def main():
             os.path.expanduser("~/.claude/state")
         path = statefile(state_dir, session)
         doc = remembered(path)
-        first = root not in doc        # первый обход сессии по этому корню
         said = doc.get(root, [])
+        whole = isinstance(said, list) and all(
+            isinstance(t, str) for t in said)
+        first = root not in doc or not whole  # первый обход сессии по этому корню
+        if first:                             # форма перечня неверна — снова базлайн
+            said = []
         new = {} if first else {t: f for t, f in off.items() if t not in said}
-        if new:
-            emit(f"⌗ {t} вне истории main — {f}"
-                 for t, f in sorted(new.items(), key=lambda kv: (kv[1], kv[0])))
         if first or new:               # базлайн пишется молча, пустой — тоже
             doc[root] = sorted(set(said) | set(off))
-            remember(path, doc)
+            if not remember(path, doc):
+                return 0                      # не записалось — событие не подано
+            if new:
+                emit(f"⌗ {t} вне истории main — {f}"
+                     for t, f in sorted(new.items(), key=lambda kv: (kv[1], kv[0])))
         return 0
     except Exception:
         return 0

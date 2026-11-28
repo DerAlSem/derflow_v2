@@ -160,12 +160,15 @@ def side(repo, name="side"):
     return sha
 
 
-def hook(cwd, session=None, zcode=False, payload=None, raw=None, state=None):
+def hook(cwd, session=None, zcode=False, payload=None, raw=None, state=None,
+         path=None):
     """Один вызов хука: (stdout, stderr, код). state — иной каталог состояния."""
     env = dict(os.environ)
     env.pop("ZCODE_SESSION_ID", None)
     env["HOME"] = HOME
     env["SHA_WATCH_STATE_DIR"] = state or STATE
+    if path:                         # иной PATH: заглушка git впереди (№40)
+        env["PATH"] = path
     if zcode:
         env["ZCODE_SESSION_ID"] = "t-stand"
     if raw is None:
@@ -220,10 +223,10 @@ def sha_files(folder):
     return sorted(f for f in os.listdir(folder) if f.endswith(".sha.json"))
 
 
-def state_list(session, root):
+def state_list(session, root, folder=None):
     """Перечень корня root в файле сессии; None — нет файла или корня в нём."""
     try:
-        with open(os.path.join(STATE, session + ".sha.json"),
+        with open(os.path.join(folder or STATE, session + ".sha.json"),
                   encoding="utf-8") as f:
             return json.load(f).get(root)
     except (OSError, ValueError, AttributeError):
@@ -541,6 +544,17 @@ try:
     silent(38, "каталог состояния недоступен на запись — появление молчит", O, "s38",
            state=RO)
     os.chmod(RO, 0o700)
+    RW = os.path.join(TMP, "rw")     # запись есть, потом её снимают
+    hook(O, "s38w", state=RW)        # базлайн, пока каталог писался
+    o3 = side(O, "o3")
+    put(O, "backlog/o3.md", f"`{o3[:7]}`\n")
+    os.chmod(RW, 0o500)
+    silent(38, "каталог закрылся после базлайна — появление молчит", O, "s38w",
+           state=RW)
+    os.chmod(RW, 0o700)
+    got = state_list("s38w", O, RW)
+    results[-1] = (38, results[-1][1], results[-1][2] or (
+        None if got == [o1[:7], o2[:7]] else f"в файле {got!r}"))
     Q = repo("q")
     q1 = side(Q, "q1")
     put(Q, "backlog/q.md", f"`{q1[:7]}`\n")
@@ -554,6 +568,38 @@ try:
     put(Q, "backlog/q2.md", f"`{q2[:7]}`\n")
     prints(39, "битый файл состояния заменён базлайном — событие печатается", Q, "s39",
            [(q2[:7], "backlog/q2.md")], forbid=(q1[:7],))
+    # валидный JSON, но перечень корня — null: файл не битый, форма неверная
+    put(STATE, "s39n.sha.json", json.dumps({Q: None}))
+    silent(39, "перечень неверной формы — снова базлайн, молчит", Q, "s39n")
+    got = state_list("s39n", Q)
+    results[-1] = (39, results[-1][1], results[-1][2] or (
+        None if got == [q1[:7], q2[:7]] else f"в файле {got!r}"))
+    q3 = side(Q, "q3")
+    put(Q, "backlog/q3.md", f"`{q3[:7]}`\n")
+    prints(39, "перечень неверной формы заменён базлайном — событие печатается", Q, "s39n",
+           [(q3[:7], "backlog/q3.md")], forbid=(q1[:7], q2[:7]))
+    # --- №40: отказ одного cat-file на первом обходе -----------------------------
+    # Заглушка git на PATH: cat-file выходит 128, остальное — настоящему git.
+    BIN = os.path.join(TMP, "bin")
+    put(BIN, "git", '#!/bin/sh\ncase " $* " in *" cat-file "*) exit 128 ;; esac\n'
+                  f'exec "{shutil.which("git")}" "$@"\n')
+    os.chmod(os.path.join(BIN, "git"), 0o755)
+    BINP = BIN + os.pathsep + os.environ.get("PATH", "/usr/bin:/bin")
+    W = repo("w40")
+    w1 = side(W, "w1")
+    put(W, "backlog/w.md", f"`{w1[:7]}`\n")
+    silent(40, "cat-file отказал на первом обходе — пусто", W, "s40", path=BINP)
+    got = state_list("s40", W)
+    results[-1] = (40, results[-1][1], results[-1][2] or (
+        None if got is None else f"отказ поставил отметку {got!r}"))
+    silent(40, "следом успешный обход — первый, молчит", W, "s40")
+    got = state_list("s40", W)
+    results[-1] = (40, results[-1][1], results[-1][2] or (
+        None if got == [w1[:7]] else f"в файле {got!r}"))
+    w2 = side(W, "w2")
+    put(W, "backlog/w2.md", f"`{w2[:7]}`\n")
+    prints(40, "после отказа cat-file событие печатается", W, "s40",
+           [(w2[:7], "backlog/w2.md")], forbid=(w1[:7],))
 finally:
     after = len(sha_files(LIVE))     # до уборки: LIVE лежит в TMP
     shutil.rmtree(TMP, ignore_errors=True)

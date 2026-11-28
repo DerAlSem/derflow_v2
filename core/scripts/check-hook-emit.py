@@ -216,10 +216,14 @@ try:
               {"cwd": S, "session_id": "t-emit-sha"}, {"SHA_WATCH_STATE_DIR": SDIR},
               cwd=S, absent=off_main)
     sg("merge", "-q", "--ff-only", "side2")    # оба имени теперь в main
+    # свежие сессии: базлайн до цитаты, иначе молчание доказывало бы защёлку
+    for sid in ("t-emit-sha2", "t-emit-sha2-z"):
+        run(os.path.join(HOOKS, "sha-watch.py"), {"cwd": S, "session_id": sid},
+            {"SHA_WATCH_STATE_DIR": SDIR}, cwd=S)
     open(os.path.join(S, "backlog", "a.md"), "w").write(f"в main `{on_main}`\n")
     both_ways("sha-watch: все имена в main — молчит в обоих",
               os.path.join(HOOKS, "sha-watch.py"),
-              {"cwd": S, "session_id": "t-emit-sha"}, {"SHA_WATCH_STATE_DIR": SDIR},
+              {"cwd": S, "session_id": "t-emit-sha2"}, {"SHA_WATCH_STATE_DIR": SDIR},
               cwd=S, allow_empty=True, absent="вне истории main")
 finally:
     shutil.rmtree(tmp, ignore_errors=True)
