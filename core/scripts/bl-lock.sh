@@ -20,12 +20,26 @@ branch="$(git rev-parse --abbrev-ref HEAD)"
 # ID приводится к полному (DF-12) — так назван каталог замка. Аргументом приходит и короткий
 # (12): CLI понимает обе формы, каталог — только одну. 28.11.2026 «bl-done.sh 35» печатал
 # «замок снят», снимая несуществующий bl-locks/35 при живом bl-locks/DF-35; «take 12» рядом
-# с «take DF-12» пускал второго держателя. Один раз, для всякой подкоманды с ID.
-case "${1:-who}" in
-  take|drop|release)
-    id="$(backlog task view "${2:?нужен ID задачи}" --json | python3 -c '
+# с «take DF-12» пускал второго держателя. Один раз, для всякой подкоманды с ID — кроме
+# release: задачу замок переживает, и CLI там может не ответить.
+full_id() {  # полный ID из CLI (DF-12 из 12); задачи нет или CLI не ответил — код ненулевой
+  backlog task view "$1" --json | python3 -c '
 import json, sys
-print(json.load(sys.stdin)["task"]["id"])')" ;;
+print(json.load(sys.stdin)["task"]["id"])'
+}
+case "${1:-who}" in
+  take|drop)
+    id="$(full_id "${2:?нужен ID задачи}")" ;;
+  release)
+    # Даш снимает замок задачи, которой уже нет (сирота); с 872b1e4 release падал на
+    # «Task not found» и оставлял замок — 5 падений TakeDropTests даша (28.11.2026).
+    # CLI не ответил JSON — снимается литерал, как до 872b1e4; в путь для rm годятся
+    # только буквы, цифры и дефис.
+    arg="${2:?нужен ID задачи}"
+    id="$(full_id "$arg" 2>/dev/null || printf '%s' "$arg")"
+    case "$id" in *[!A-Za-z0-9-]*)
+      echo "bl-lock.sh release: странный ID: $id" >&2; exit 1 ;;
+    esac ;;
 esac
 
 age() {  # секунды → «3ч 12м»

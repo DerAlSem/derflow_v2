@@ -15,12 +15,12 @@ env_dir="$(mktemp -d)"
 trap 'rm -rf "$env_dir"' EXIT
 bin="$env_dir/bin"; mkdir "$bin"
 # Стаб: task view <ID> --json — как CLI, короткий (T1) приходит полным (DF-T1),
-# полный — как есть; ID с началом GONE — задачи нет.
+# полный — как есть; ID со словом GONE — задачи нет.
 cat > "$bin/backlog" <<'STUB'
 #!/usr/bin/env bash
 echo "stub: backlog $*" >> "${STUB_LOG:-/dev/null}"
 if [ "$1 $2" = "task view" ]; then
-  case "$3" in GONE*) echo "task not found" >&2; exit 1 ;; esac
+  case "$3" in *GONE*) echo "task not found" >&2; exit 1 ;; esac
   printf '{"task":{"id":"DF-%s"}}\n' "${3#DF-}"
 else
   echo "ok"
@@ -153,5 +153,31 @@ fi
 [ ! -e "$locks"/*GONE* ] 2>/dev/null && ok "GONE1: замка нет" || bad "GONE1: остался замок"
 # без ID — отказ: проверка ${2:?} переехала в подстановку и оттуда обязана ронять скрипт
 if run "$repo" -- take >/dev/null 2>&1; then bad "без ID: take прошёл"; else ok "без ID: take отказал"; fi
+
+# AC#10: release замка, задачи которого уже нет (сирота даша; замок пережил архив), — CLI не
+# ответил JSON, замок снимается литералом, код 0. Регрессия 872b1e4: release требовал задачу
+# и оставлял замок — 5 падений TakeDropTests даша, 28.11.2026. take и drop такой ID не берут.
+# release_gone <ID любой формы> <метка>: код 0 и замка нет ни под полным, ни под коротким
+release_gone() {
+  if run "$repo" -- release "$1"; then
+    no_lock "$1" && ok "$2: release без задачи снял замок ($1)" \
+      || bad "$2: release вернул 0, а замок ($1) на месте"
+  else
+    bad "$2: release без задачи упал, код $? ($1)"
+  fi
+}
+mkdir -p "$locks/DF-GONE9"; printf 'who: old\n' > "$locks/DF-GONE9/owner"
+release_gone DF-GONE9 GONE9
+mkdir -p "$locks/GONE8"; printf 'who: old\n' > "$locks/GONE8/owner"   # каталог назван литералом
+release_gone GONE8 GONE8
+if run "$repo" -- release GONE8; then ok "GONE8: повторный release — код 0"; \
+  else bad "GONE8: повторный release упал, код $?"; fi
+mkdir -p "$locks/DF-GONE11"; printf 'who: keep\n' > "$locks/DF-GONE11/owner"
+if run "$repo" -- release "GONE/../x" >/dev/null 2>&1; then
+  bad "GONE11: release со странным ID прошёл"
+else
+  ok "GONE11: release со странным ID отказал"
+fi
+[ -f "$locks/DF-GONE11/owner" ] && ok "GONE11: соседний замок цел" || bad "GONE11: замок потерян"
 
 [ "$fail" -eq 0 ] && echo "все тесты зелёные" || { echo "есть красные"; exit 1; }
