@@ -544,6 +544,7 @@ try:
     silent(38, "каталог состояния недоступен на запись — появление молчит", O, "s38",
            state=RO)
     os.chmod(RO, 0o700)
+    os.makedirs(os.path.join(TMP, "rw"))   # заведёт стенд: заглушка его не создаст
     RW = os.path.join(TMP, "rw")     # запись есть, потом её снимают
     hook(O, "s38w", state=RW)        # базлайн, пока каталог писался
     o3 = side(O, "o3")
@@ -554,7 +555,7 @@ try:
     os.chmod(RW, 0o700)
     got = state_list("s38w", O, RW)
     results[-1] = (38, results[-1][1], results[-1][2] or (
-        None if got == [o1[:7], o2[:7]] else f"в файле {got!r}"))
+        None if got == sorted([o1[:7], o2[:7]]) else f"в файле {got!r}"))
     Q = repo("q")
     q1 = side(Q, "q1")
     put(Q, "backlog/q.md", f"`{q1[:7]}`\n")
@@ -573,7 +574,7 @@ try:
     silent(39, "перечень неверной формы — снова базлайн, молчит", Q, "s39n")
     got = state_list("s39n", Q)
     results[-1] = (39, results[-1][1], results[-1][2] or (
-        None if got == [q1[:7], q2[:7]] else f"в файле {got!r}"))
+        None if got == sorted([q1[:7], q2[:7]]) else f"в файле {got!r}"))
     q3 = side(Q, "q3")
     put(Q, "backlog/q3.md", f"`{q3[:7]}`\n")
     prints(39, "перечень неверной формы заменён базлайном — событие печатается", Q, "s39n",
