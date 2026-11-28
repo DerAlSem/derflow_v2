@@ -11,7 +11,7 @@ ZCODE_SESSION_ID (канон паттерна — hooks/context-meter.py). Зо�
 Равенство полезной нагрузки — главное условие: текст сообщения проверяют
 свои сторожа, здесь проверяется только проводка.
 """
-import json, os, shutil, subprocess, sys, tempfile, time
+import json, os, re, shutil, subprocess, sys, tempfile, time
 from datetime import datetime, timedelta
 
 SC = os.path.dirname(os.path.realpath(__file__))
@@ -174,6 +174,40 @@ try:
               os.path.join(HOOKS, "git-line.py"), {"cwd": repo_g}, cwd=repo_g)
     both_ways("git-line: не git — молчит в обоих",
               os.path.join(HOOKS, "git-line.py"), {"cwd": tmp}, allow_empty=True)
+
+    # --- sha-watch: имя коммита вне main и все имена в main (28.11.2026, DF-41)
+    S = os.path.join(tmp, "sha")
+    os.makedirs(os.path.join(S, "backlog"))
+    SDIR = os.path.join(tmp, "sha-state")
+    CFG = ["-c", "user.name=t", "-c", "user.email=t@t"]
+
+    def sg(*args):
+        return subprocess.run(["git", "-C", S, *CFG, *args], check=True,
+                              capture_output=True, text=True).stdout.strip()
+    sg("init", "-q", "-b", "main")
+    open(os.path.join(S, "backlog", "a.md"), "w").write("заметка\n")
+    sg("add", ".")
+    sg("commit", "-q", "-m", "корень")
+    on_main = sg("rev-parse", "HEAD")
+    sg("checkout", "-q", "-b", "side")
+    off_main = None
+    for i in range(200):       # имя обязано нести и цифру, и букву a–f
+        sg("commit", "-q", "--allow-empty", "-m", f"боковой {i}")
+        off_main = sg("rev-parse", "HEAD")[:7]
+        if re.search(r"[a-f]", off_main) and re.search(r"\d", off_main):
+            break
+    sg("checkout", "-q", "main")
+    open(os.path.join(S, "backlog", "side.md"), "w").write(f"ветка `{off_main}`\n")
+    both_ways("sha-watch: имя вне main — JSON равен plain",
+              os.path.join(HOOKS, "sha-watch.py"),
+              {"cwd": S, "session_id": "t-emit-sha"}, {"SHA_WATCH_STATE_DIR": SDIR},
+              cwd=S)
+    sg("merge", "-q", "--ff-only", "side")     # оба имени теперь в main
+    open(os.path.join(S, "backlog", "a.md"), "w").write(f"в main `{on_main}`\n")
+    both_ways("sha-watch: все имена в main — молчит в обоих",
+              os.path.join(HOOKS, "sha-watch.py"),
+              {"cwd": S, "session_id": "t-emit-sha2"}, {"SHA_WATCH_STATE_DIR": SDIR},
+              cwd=S, allow_empty=True, absent="вне истории main")
 finally:
     shutil.rmtree(tmp, ignore_errors=True)
     for f in os.listdir(SD) if os.path.isdir(SD) else []:

@@ -1,0 +1,174 @@
+#!/usr/bin/env python3
+"""Сторож «SHA вне main»: каждое ИМЯ КОММИТА вне истории main, процитированное
+в `backlog/**/*.md`, говорит о себе один раз за сессию — в тот ход, когда имя
+появилось.
+
+Зачем. Заметки задач и доки называют коммиты веток до влития: «Сделано, ветка
+`wb-df31`: `3448eec` — задача и план». Rebase на уехавший `main` сдвигает имена,
+патчи те же. После влития старое имя не держится ни одной веткой и живёт только
+недостижимым объектом до уборки `git gc`; читатель заметки по имени не находит
+коммит молча. 28.11.2026 в корне derflow таких 34 имени и 63 цитаты, и число
+растёт с каждой влитой веткой, чьи заметки назвали её коммиты.
+
+Предикат. Токен — `[0-9a-f]{7,40}` вне буквенно-цифровых соседей, в нём есть
+цифра и буква a–f (даты и слова из a–f отсеиваются). `git cat-file
+--batch-check` по строкам `<токен>^{commit}` размалывает токен в полный SHA;
+размолотое и только коммит — ответ вида `<40 hex> commit`. Имя вне main —
+полный SHA не лежит в `git rev-list main`. Всё, что не коммит этого
+репозитория, молчит: блобы, отпечатки sha256, имена бакетов, id сессий, коммиты
+форков в других репозиториях.
+
+Событие, а не состояние (довод `canon-drift.py`, замер v4.17): тревога,
+которую промотали сто раз, перестаёт читаться. Сказанные имена лежат в
+`~/.claude/state/<session_id>.sha.json` по корню репозитория, и печатается
+только то, чего в перечне нет. Влитие в main и исчезновение цитаты молчат.
+Первый обход сессии печатает всё вне main разом — так написаны критерии #2 и #3
+DF-41; в следующий ход они уже сказаны. Молчаливый базлайн первого обхода
+(говорить только об именах, появившихся в ходе сессии) — открытый вопрос
+владельца, пункт 11 плана DF-41.
+
+Слепые пятна. Токены короче семи знаков; усечённая запись «b459ae30…72ae»;
+коммиты чужих репозиториев; hex в верхнем регистре; репозиторий без ветки
+`main` (молчит целиком); среды без записи хука.
+
+Скорость (28.11.2026, живой корень, 141 токен, медиана): проход ~95 мс — старт
+Python 19 мс, три вызова git 12 + 14 + 18 мс (rev-parse, rev-list main,
+cat-file), обход corpus() 15 мс; на python 3.9.6 те же величины ±3 мс.
+Тишина стоит столько же, сколько и строка, и в лимит 5 с укладывается с
+запасом на два порядка."""
+import json
+import os
+import re
+import subprocess
+import sys
+
+TOKEN = re.compile(r"(?<![0-9A-Za-z])([0-9a-f]{7,40})(?![0-9A-Za-z])")
+FULL = re.compile(r"[0-9a-f]{40}")
+GIT_TIMEOUT = 2          # с; хуку дано 5
+
+
+def emit(lines):
+    """Вывод по контракту среды: Claude Code читает plain stdout, ZCode —
+    только JSON с additionalContext (канон паттерна — canon-drift.py:emit)."""
+    text = "\n".join(lines)
+    if os.environ.get("ZCODE_SESSION_ID"):
+        print(json.dumps({"additionalContext": text}, ensure_ascii=False))
+    else:
+        print(text)
+
+
+def git(root, *args, stdin=None):
+    """Вывод git или None. stderr наружу не идёт ни при каком исходе."""
+    p = subprocess.run(["git", "-C", root, *args], input=stdin, capture_output=True,
+                       text=True, timeout=GIT_TIMEOUT)
+    return p.stdout if p.returncode == 0 else None
+
+
+def corpus(root):
+    """{токен: (первый файл относительно корня, число цитат)} из рабочего дерева."""
+    base = os.path.join(root, "backlog")
+    cites = {}
+    for dirpath, dirnames, filenames in os.walk(base):
+        dirnames.sort()
+        for fn in sorted(filenames):
+            if not fn.endswith(".md"):
+                continue
+            path = os.path.join(dirpath, fn)
+            try:
+                with open(path, encoding="utf-8", errors="replace") as f:
+                    text = f.read()
+            except OSError:
+                continue
+            rel = os.path.relpath(path, root).replace(os.sep, "/")
+            for m in TOKEN.finditer(text):
+                tok = m.group(1)
+                if not re.search(r"[a-f]", tok) or not re.search(r"\d", tok):
+                    continue
+                first, n = cites.get(tok, (rel, 0))
+                cites[tok] = (first, n + 1)
+    return cites
+
+
+def off_main(root, cites):
+    """{токен: файл} для тех, кто коммит этого репозитория и не в `rev-list main`."""
+    names = git(root, "rev-list", "main")
+    if not names:
+        return {}
+    in_main = set(names.split())
+    tokens = sorted(cites)
+    out = git(root, "cat-file", "--batch-check",
+              stdin="".join(t + "^{commit}\n" for t in tokens))
+    if out is None:
+        return {}
+    for tok, line in zip(tokens, out.splitlines()):
+        parts = line.split()
+        if len(parts) == 3 and parts[1] == "commit" and FULL.fullmatch(parts[0]) \
+                and parts[0] not in in_main:
+            yield tok, cites[tok][0]
+
+
+def statefile(state_dir, session):
+    safe = re.sub(r"[^0-9A-Za-z._-]", "_", session)
+    return os.path.join(state_dir, safe + ".sha.json")
+
+
+def remembered(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            doc = json.load(f)
+        return doc if isinstance(doc, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def remember(path, doc):
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(doc, f)
+        os.replace(tmp, path)                  # атомарно
+    except OSError:
+        pass
+
+
+def main():
+    try:
+        payload = json.load(sys.stdin)
+        if not isinstance(payload, dict):
+            return 0
+    except (ValueError, OSError):
+        return 0
+    try:
+        cwd = payload.get("cwd") or os.getcwd()
+        session = payload.get("session_id") or os.environ.get("ZCODE_SESSION_ID")
+        root = git(cwd, "rev-parse", "--show-toplevel")
+        if not root or not os.path.isdir(os.path.join(root.strip(), "backlog")):
+            return 0
+        root = root.strip()
+        off = dict(off_main(root, corpus(root)))
+        path = None
+        if session:
+            state_dir = os.environ.get("SHA_WATCH_STATE_DIR") or \
+                os.path.expanduser("~/.claude/state")
+            path = statefile(state_dir, session)
+            off = {t: f for t, f in off.items()
+                   if t not in remembered(path).get(root, [])}
+        if off:
+            emit(f"⌗ {t} вне истории main — {f}"
+                 for t, f in sorted(off.items(), key=lambda kv: (kv[1], kv[0])))
+            if path:
+                doc = remembered(path)
+                said = doc.get(root, [])
+                doc[root] = sorted(set(said) | set(off))
+                remember(path, doc)
+        return 0
+    except Exception:
+        return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except Exception:
+        sys.exit(0)

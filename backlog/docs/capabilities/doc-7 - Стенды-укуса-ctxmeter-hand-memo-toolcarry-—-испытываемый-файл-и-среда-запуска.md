@@ -29,6 +29,7 @@ updated_date: '2026-11-28T14:35:22Z'
 | `memo-bite.sh` | `MEMO` | `core/scripts/` | `$HERE/memo.py` |
 | `toolcarry-bite.sh` | `TOOLCARRY` | `core/scripts/` | `$HERE/toolcarry.py` |
 | `check-context-meter.py` | `METER` | `core/scripts/` (`realpath(__file__)`) | `<HERE>/../hooks/context-meter.py` |
+| `check-sha-watch.py` | `WATCH` | `core/scripts/` (`realpath(__file__)`) | `<HERE>/../hooks/sha-watch.py` |
 
 Без `VAR` это файл того же чекаута, что и стенд, с `VAR` — названная копия. От каталога запуска выбор не зависит, пока стенд исполнен файлом (`bash <путь>`); иначе красный — сценарий «стенд берёт чужой файл».
 
