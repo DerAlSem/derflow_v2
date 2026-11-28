@@ -162,6 +162,84 @@ SIGINT стоит на том же обработчике, что и SIGTERM: о
 пустое событие в хвосте — ✅ 66 ❌ 1, №58; в базе — ✅ 66 ❌ 1, №59. Полный
 чёрный список — `<`, `{`, слэш и многоточие, формула ревью DF-36, — проходит
 ✅ 67 ❌ 0: на пробах и на корпусе он правилу хука равен.
+
+🔴 Девять мутаций DF-36 и соседний мутант защёлки (28.11.2026, DF-50; 80 проб).
+На стенде DF-40 (`4c45b78c4421`, 49 проб) каждая из девяти проходила ✅ 49 ❌ 0,
+на стенде DF-46 (`325cae291d11`, 67 проб) — восемь по ✅ 67 ❌ 0, template-guard
+уже красна пробами №50–№59 (✅ 57 ❌ 10). Пробы перенесены из расширенной копии
+ревью DF-36, где каждая убита; №1–№67 не сдвинуты. Новые пробы: №68 — сырой
+U+2028 внутри строки JSON; №69 — анонс в блоке рассуждения; №70 — хук не заводит
+базу CLI сам; №71 — база авторитетна и без анонсов; №72 — анонс в
+synthetic-напоминании при сообщении человека; №73 — шаблон `<id>` в тексте
+ответа; №74, №75 — порядок по времени и по sequence сообщения; №76 — чужой
+querySource в хвосте; №77 — хук базу не пишет (WAL); №78, №79 — защёлка не на
+второе событие из STAY, оба контракта; №80 — сверка остатка после уборки.
+Девять, красны ровно свои строки: splitlines — ✅ 79 ❌ 1, №68;
+claude-block-type-off — ✅ 79 ❌ 1, №69; fallback-on-empty — ✅ 79 ❌ 1, №71;
+role-filter — ✅ 79 ❌ 1, №72; order-part-seq — ✅ 78 ❌ 2, №74, №75;
+order-no-msg-seq — ✅ 79 ❌ 1, №75; querysource-off — ✅ 79 ❌ 1, №76; ro-to-rw —
+✅ 79 ❌ 1, №77; template-guard — ✅ 69 ❌ 11, №50–№59 и №73. Соседний мутант
+защёлки (защёлку ставит любое второе событие, до фильтра STAY) — ✅ 78 ❌ 2,
+№78, №79; на стенде DF-46 он проходил ✅ 67 ❌ 0.
+Прежние наборы только выросли, новых строк ниже №68 нет: защёлка до проверки
+полосы — №46, №47 и №78, №79 (✅ 76 ❌ 4); пустые строки — в список — №79 сверх
+прежних (✅ 71 ❌ 9); все сообщения слиты — №74, №75 сверх прежних (✅ 73 ❌ 7);
+предохранитель снят и буква где угодно в полосе — №73 сверх прежних (✅ 69 ❌ 11
+и ✅ 71 ❌ 9); запасного пути нет — №68, №78, №79 сверх прежних (✅ 46 ❌ 34).
+Остальные наборы — те же строки. Проходят ✅ 80 ❌ 0 два мутанта, как проходили
+стенд DF-46: полный чёрный список — он правилу хука равен (DF-46); снятый strip
+звёздочек — на хуке после DF-46 звёздочки закрывает `lane[:1].isalpha()` (на
+хуке до неё и стенде DF-40 был ✅ 47 ❌ 2, №42, №45). №42, №45 держит двойной
+мутант — звёздочки и предохранитель сняты вместе: ✅ 67 ❌ 13. №70 ни одна
+мутация режима не краснит: без каталога SQLite отказывает «unable to open
+database file» при mode=ro, rw и rwc равно, ro↔rw различает только №77. Красна
+мутанту db-create — заводит каталог и базу: ✅ 78 ❌ 2, №70, №77.
+
+🔴 Четыре сигнала, блокировка вместо игнорирования, громкая уборка
+(28.11.2026, DF-50). SIGHUP и SIGQUIT обработчиков не имели, прогон погибал без
+finally: по 8 обрывов на каждом (задержка 0,15–1,5 с, свой HOME и TMPDIR) — 8 из
+8 с остатком (57 и 61 защёлка, по 10 временных файлов), rc −1 и −3; строки
+«итог» на сигнальном пути не было ни у одного из 32 обрывов четырьмя сигналами.
+Теперь все четыре стоят на `terminate`: две серии по 8 задержек — 64 из 64
+оборваны, 0 из 16 с остатком на каждом сигнале, коды 129, 131, 130 и 143, строка
+обрыва красная и «итог» есть во всех 64. Повтор в доме обрыва (четыре сигнала,
+0,3–1,4 с) — 16 из 16: ✅ 80 ❌ 0, остаток пуст. После `cleanup()` печатается
+сверка остатка — защёлки имён стенда в его state и всё под тегом во временном
+каталоге, — и непустой остаток краснит прогон: копия стенда со снятой уборкой
+целым прогоном даёт ✅ 79 ❌ 1, красная строка называет остаток; на обрыве —
+✅ 8 ❌ 2 с той же строкой и «итогом». Шум «Signal N ignored due to race
+condition» — диагностика CPython о сигнале, принятом раньше установки SIG_IGN;
+в сериях DF-40 случался (1 прогон в double/after4). Первое действие обработчика
+и уборки — теперь блокировка четырёх сигналов в потоке и флаг `stopping`.
+Сигнал самому себе внутри обработчика — копия стенда, три точки (до блокировки;
+после неё; после флага — блокировка этого сигнала снята на посыл, в однопоточном
+стенде иначе сигнал себе не доставить) × четыре сигнала × 0,5 и 1,0 с × 12
+прогонов — 0 из 288 с остатком, 0 строк «race condition». До блокировки
+повторный запуск дорабатывает до SystemExit и снимает первый: отметка о запуске
+одна в 96. После блокировки сигнал ждёт до конца процесса: отметка одна в 96.
+После флага повторный запуск уходит без исключения, первый дорабатывает:
+отметки две в 96, «итог» во всех 96. Коды выхода — 128 + номер сигнала в 287;
+в одном сигнал пришёл на выходе интерпретатора после итога ✅ 80 ❌ 0 — код 0.
+Двойные, одиннадцать серий (промежуток 0,4–10 мс, задержка 0,3–1,5 с) — 310
+прогонов: 0 с остатком, stderr пуст во всех, коды выхода — только 128 + номер
+сигнала; в девяти сериях с промежутком 0,4–2,4 мс (278 прогонов) второй сигнал
+послан во всех, в двух широких (2–10 мс, 32 прогона) процесс выходит раньше
+второго сигнала — послан в 17.
+
+🔴 Дома на прогон и лимит запуска хука (28.11.2026, DF-50). Прежде контракт
+Claude Code шёл с настоящим HOME: защёлки `t-…` ложились в живой ~/.claude/state
+под общими именами, и два стенда параллельных сессий в одном HOME мешали друг
+другу — запущенные одновременно, оба зелёные в 0 из 10 (красные строки у 20
+стендов из 20, по 10–17), со сдвигом 0,5–16 с — в 14 из 14. Теперь у стенда свой
+дом и в этом контракте, живой state не трогает ни один контракт:
+одновременно — оба ✅ 80 ❌ 0 в 10 из 10, остаток 0; со сдвигом 0,25–16 с — в
+7 из 7. Лимит одного запуска хука — 60 с, как у check-hook-emit.py и
+check-sha-watch.py. Прежде зависшая копия под METER= вешала стенд (убит снаружи
+через 20 с, итога нет); теперь — ✅ 3 ❌ 78 за 60,1 с: красная строка «timeout»
+первой, дальше хук не пускается, итог напечатан, остаток пуст. Заглушка
+молчащая — ✅ 3 ❌ 77, зелёные — №70, №77, №80, пробы «хук не сделал» (было
+✅ 0 ❌ 67). Живой — ✅ 80 ❌ 0 в шелле ztui, в чистой среде и с подложенным
+ZCODE_SESSION_ID, выводы равны.
 """
 import glob, json, os, re, shutil, signal, sqlite3, subprocess, sys, tempfile
 
@@ -174,16 +252,27 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 OWN = os.path.join(os.path.dirname(HERE), "hooks", "context-meter.py")
 H = os.environ.get("METER") or OWN
 NAMED = "METER" in os.environ
-SD = os.path.expanduser("~/.claude/state")
 
 # 🔴 Всё, что прогон заводит во временном каталоге, — под тегом этого процесса:
 # уборка в finally находит файлы по тегу, даже если сигнал пришёл между созданием
 # файла и первым вызовом хука. Имена сессий — под ними стенд подаёт хуку
 # фиктивные сессии; их защёлки уборка снимает.
 TAG = f"ctxmeter-{os.getpid()}-"
+# 🔴 Дома на прогон (28.11.2026, DF-50). Хук берёт каталог защёлок из HOME своего
+# процесса. Прежде контракт Claude Code шёл с настоящим HOME: защёлки `t-…`
+# ложились в живой ~/.claude/state под фиксированными именами — два стенда
+# параллельных сессий в одном HOME снимали их друг у друга, а прогон, убитый без
+# уборки, оставлял их в живом state. Теперь у стенда свой дом и в этом контракте:
+# SD — его state, живой state стенд не трогает ни в одном контракте.
+CHOME = tempfile.mkdtemp(prefix=TAG + "claude-")
+SD = os.path.join(CHOME, ".claude", "state")
 sids, mx_sids = [], []
 FIXED = ["t-latch", "t-loud", "t-third", "t-claim", "t-both"]
 ZHOME = None
+# 🔴 Лимит одного запуска хука, секунд (28.11.2026, DF-50) — как у соседних стендов
+# (check-hook-emit.py и check-sha-watch.py). Прежде потолка не было: зависшая
+# копия под METER= вешала стенд.
+LIMIT = 60
 
 # 🔴 Статическая половина укуса про файл — стенд читает свой текст без
 # комментариев: каждое упоминание интерпретатора в списке (`sys.executable`,
@@ -219,6 +308,24 @@ def turn(text=None, usage=None, sidechain=False, role="assistant"):
     if text: rec["message"]["content"] = [{"type": "text", "text": text}]
     return json.dumps(rec, ensure_ascii=False)
 
+hung = False
+def hook(payload, env):
+    """Один запуск хука — оба контракта, с лимитом LIMIT секунд (28.11.2026,
+    DF-50). Зависший запуск subprocess убивает и ждёт; стенд печатает красную
+    строку «timeout», а дальше хука не пускает: прогон кончается итогом в
+    пределах одного лимита, а не ждёт его на каждой пробе."""
+    global hung
+    if hung:
+        return ""
+    try:
+        p = subprocess.run([sys.executable, H, "--tool"], input=json.dumps(payload),
+                           capture_output=True, text=True, env=env, timeout=LIMIT)
+    except subprocess.TimeoutExpired:
+        hung = True
+        judge(f"timeout: запуск хука не кончился за {LIMIT} с — лимит, как у соседних стендов", False)
+        return ""
+    return p.stdout.strip()
+
 def run(records, sid):
     fd, path = tempfile.mkstemp(prefix=TAG, suffix=".jsonl"); os.close(fd)
     try:
@@ -226,18 +333,16 @@ def run(records, sid):
         # ZCODE_SESSION_ID снимается при каждом запуске: по нему хук переходит на
         # контракт ZCode — JSON и пороги 130k/170k. Для хука правильно, для стенда —
         # чужой приказ: проба про порог написана про контракт Claude Code (300k).
-        env = dict(os.environ); env.pop("ZCODE_SESSION_ID", None)
-        p = subprocess.run([sys.executable, H, "--tool"], input=json.dumps(
-            {"session_id": sid, "transcript_path": path, "cwd": "/tmp"}),
-            capture_output=True, text=True, env=env)
+        # HOME — дом стенда: защёлки этого контракта не в живом state (DF-50).
+        env = dict(os.environ, HOME=CHOME); env.pop("ZCODE_SESSION_ID", None)
+        return hook({"session_id": sid, "transcript_path": path, "cwd": "/tmp"}, env)
     finally:
         os.unlink(path)
-    return p.stdout.strip()
 
-def unhook(sid):   # защёлки пробы — в живом ~/.claude/state, снимаются до и после
-    # Ошибка снятия — файл уже снял параллельный прогон с тем же именем, отказ
-    # файловой системы — не обрывает уборку: остальные защёлки и временные файлы
-    # снимаются всё равно (ревью DF-40: прежде первый же OSError оставлял их).
+def unhook(sid):   # защёлки пробы — в доме стенда (SD), снимаются до и после
+    # Отказ файловой системы при снятии — не обрывает уборку: остальные защёлки
+    # и временные файлы снимаются всё равно (ревью DF-40: прежде первый же
+    # OSError оставлял их).
     for suf in (".loud", ".lane2"):
         try: os.unlink(os.path.join(SD, sid + suf))
         except OSError: pass
@@ -281,13 +386,37 @@ cases = [
 # защёлок, SIGTERM — то же и каталог временного дома. Теперь весь прогон — в
 # одном `try/finally`. SIGTERM по умолчанию убивает процесс без finally, SIGINT
 # бросал KeyboardInterrupt: оба стоят на `terminate` и уходят в SystemExit.
+# 🔴 Четыре сигнала, блокировка вместо игнорирования, громкая уборка (28.11.2026,
+# DF-50). SIGHUP (закрытие терминала) и SIGQUIT (Ctrl+\) обработчиков не имели:
+# прогон погибал без finally — 8 из 8 с остатком на каждом (57 и 61 защёлка, по
+# 10 временных файлов), rc −1 и −3. Теперь все четыре стоят на `terminate`.
+# Первое действие обработчика — блокировка всех четырёх в потоке, а не SIG_IGN:
+# сигнал, уже принятый к моменту установки SIG_IGN, CPython отменяет и печатает
+# в stderr «Signal N ignored due to race condition» (1 из 165 двойных). Блокировка
+# ничего не отменяет: сигнал, пришедший до неё, исполняет обработчик ещё раз —
+# повторный запуск дорабатывает до SystemExit и снимает первый, тело исполнено
+# один раз; запуск после `stopping` уходит без исключения, не обрывая уборку;
+# пришедшие после блокировки ждут до конца процесса и умирают с ним. Уборка
+# начинается с той же блокировкой.
+# Уборка прежде была немой (rmtree с ignore_errors, OSError мимо) и без «итога»
+# на сигнальном пути: теперь после неё печатается сверка остатка, непустой
+# остаток краснит прогон, а «итог» есть на обоих путях.
+SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT)
+SIGNAME = {signal.SIGINT: "SIGINT", signal.SIGTERM: "SIGTERM",
+           signal.SIGHUP: "SIGHUP", signal.SIGQUIT: "SIGQUIT"}
+stopping = False
+
+def quiet():
+    """Первое действие обработчика и уборки: блокирует четыре сигнала в этом потоке."""
+    signal.pthread_sigmask(signal.SIG_BLOCK, SIGNALS)
+
 def cleanup():
-    """Снимает защёлки имён, которые стенд подаёт хуку (контракт Claude Code
-    пишет их в живой ~/.claude/state), и всё заведённое этим процессом во
-    временном каталоге — по тегу с pid. Оба сигнала здесь игнорируются, чтобы
-    сигнал, пришедший во время уборки, не прервал её."""
-    for sig in (signal.SIGINT, signal.SIGTERM):   # после сигнала их игнорирует terminate;
-        signal.signal(sig, signal.SIG_IGN)        # здесь — для любого иного исключения
+    """Снимает защёлки имён, которые стенд подаёт хуку (они в доме стенда — SD),
+    и всё заведённое этим процессом во временном каталоге — по тегу с pid: в нём
+    и дом ZCode, и дом Claude Code. Начинается с блокировки сигналов, чтобы
+    сигнал, пришедший во время уборки, не прервал её. Что снять не удалось,
+    остаётся и называется сверкой остатка после уборки (`leftover`)."""
+    quiet()
     for sid in sids + FIXED + mx_sids:
         unhook(sid)
     for p in glob.glob(os.path.join(tempfile.gettempdir(), TAG + "*")):
@@ -297,19 +426,34 @@ def cleanup():
             try: os.unlink(p)
             except OSError: pass
 
+def leftover():
+    """Сверка остатка после уборки (DF-50): защёлки имён стенда в его state и
+    всё, что осталось под тегом во временном каталоге. Пусто — уборка состоялась.
+    Каждое имя — один раз: первые восемь знаков имени пробы не уникальны, и список
+    sids несёт повторы."""
+    left = [f"защёлка {os.path.basename(p)}" for sid in dict.fromkeys(sids + FIXED + mx_sids)
+            for suf in (".loud", ".lane2") for p in (os.path.join(SD, sid + suf),) if os.path.exists(p)]
+    left += [f"во временном каталоге {os.path.basename(p)}"
+             for p in sorted(glob.glob(os.path.join(tempfile.gettempdir(), TAG + "*")))]
+    return left
 
 def terminate(signum, frame):
-    """SIGINT и SIGTERM: оба сигнала с этого мгновения проигнорированы — это
-    первое действие, — затем SystemExit с кодом 128 + номер сигнала.
-    Игнорировать из уборки поздно: второй сигнал, уже ждущий к её порогу,
-    исполняет обработчик до первой строки уборки и пропускает её целиком."""
-    for sig in (signal.SIGINT, signal.SIGTERM):
-        signal.signal(sig, signal.SIG_IGN)
+    """SIGINT, SIGTERM, SIGHUP, SIGQUIT: первое действие — блокировка всех четырёх,
+    затем SystemExit с кодом 128 + номер сигнала. Сигнал, пришедший до блокировки,
+    исполняет обработчик ещё раз: повторный запуск дорабатывает до SystemExit и
+    снимает первый — тело исполнено один раз. Запуск после `stopping` уходит без
+    исключения: уборка (в finally того же SystemExit) не должна оборваться."""
+    global stopping
+    quiet()
+    if stopping:
+        return
+    stopping = True
     raise SystemExit(128 + signum)
 
 
-signal.signal(signal.SIGTERM, terminate)
-signal.signal(signal.SIGINT, terminate)
+for sig in SIGNALS:
+    signal.signal(sig, terminate)
+cut = None            # сигнал, оборвавший прогон (128 + номер): после try — строка обрыва, сверка остатка и «итог»
 try:
     for n, (name, recs, expect) in enumerate(cases):
         sid = "t-" + name[:8].replace(" ", ""); sids.append(sid)
@@ -362,15 +506,15 @@ try:
                "response": {"text": text or "", "usage": usage or {}}}
         return json.dumps(rec, ensure_ascii=False)
 
-    def run_z(records, sid):
-        d = os.path.join(ZHOME, ".zcode", "cli", "rollout"); os.makedirs(d, exist_ok=True)
+    def run_z(records, sid, home=None):
+        """home — по умолчанию ZHOME; второй чистый дом — проба «хук не заводит
+        базу CLI сам» (DF-50)."""
+        home = home or ZHOME
+        d = os.path.join(home, ".zcode", "cli", "rollout"); os.makedirs(d, exist_ok=True)
         if records is not None:     # None — файла сессии в rollout нет: его удалила ротация
             open(os.path.join(d, f"model-io-{sid}.jsonl"), "w", encoding="utf-8").write(
                 "\n".join(records) + "\n")
-        env = dict(os.environ, HOME=ZHOME, ZCODE_SESSION_ID=sid)
-        p = subprocess.run([sys.executable, H, "--tool"], input=json.dumps(
-            {"session_id": sid, "cwd": "/tmp"}), capture_output=True, text=True, env=env)
-        return p.stdout.strip()
+        return hook({"session_id": sid, "cwd": "/tmp"}, dict(os.environ, HOME=home, ZCODE_SESSION_ID=sid))
 
     def zctx(out):
         """Текст из JSON-строки контракта ZCode; не JSON — пусто, и проба краснеет."""
@@ -448,11 +592,18 @@ create table part (id text primary key,
   time_updated integer not null, data text not null, sequence integer);
 create index part_session_idx on part(session_id);
 create index message_session_sequence_idx on message(session_id, sequence, time_created, id);
+create trigger message_sequence_autofill after insert on message when new.sequence is null begin
+  update message set sequence = (select coalesce(max(sequence), -1) + 1 from message
+  where session_id = new.session_id) where id = new.id; end;
+create trigger part_sequence_autofill after insert on part when new.sequence is null begin
+  update part set sequence = (select coalesce(max(sequence), -1) + 1 from part
+  where message_id = new.message_id) where id = new.id; end;
 """
 
     def run_db(rows, records, sid):
         """rows — (сессия, роль, тип части, текст[, № сообщения]): «s» — сама
-        сессия, пятый элемент прилепляет часть к чужому сообщению. Запуск —
+        сессия, пятый элемент прилепляет часть к чужому сообщению. Шестой
+        (DF-50) — словарь явных времени и sequence: «tc», «ms», «ps». Запуск —
         тот же, что в матрице: HOME подменён, база ложится в ZHOME."""
         d = os.path.join(ZHOME, ".zcode", "cli", "db"); os.makedirs(d, exist_ok=True)
         path = os.path.join(d, "db.sqlite")
@@ -467,18 +618,20 @@ create index message_session_sequence_idx on message(session_id, sequence, time_
                 for i, (who, role, kind, text, *at) in enumerate(rows):
                     ses = sid if who == "s" else who             # «s» — сама сессия
                     key = at[0] if at else i                     # № сообщения
+                    over = at[1] if len(at) > 1 else {}          # явные время и sequence
+                    tc = over.get("tc", key)
                     if key not in made:
                         made.add(key)
                         db.execute("insert or ignore into session values (?, ?)",
                                    (ses, None if who == "s" else sid))
                         db.execute("insert into message values (?, ?, ?, ?, ?, ?)",
-                                   (f"m{key}", ses, key, key, json.dumps({"role": role}), 0))
+                                   (f"m{key}", ses, tc, tc, json.dumps({"role": role}), over.get("ms")))
                     data = ({"type": "tool", "tool": "Read", "callID": f"call{i}",
                              "state": {"status": "completed", "output": text}}
                             if kind == "tool" else {"type": kind, "text": text})
                     db.execute("insert into part values (?, ?, ?, ?, ?, ?, ?)", (
-                        f"p{i}", f"m{key}", ses, key, key,
-                        json.dumps(data, ensure_ascii=False), i))
+                        f"p{i}", f"m{key}", ses, tc, tc,
+                        json.dumps(data, ensure_ascii=False), over.get("ps")))
             db.commit(); db.close()
         return run_z(records, sid)
 
@@ -629,7 +782,127 @@ create index message_session_sequence_idx on message(session_id, sequence, time_
     # латиница или только однобуквенные полосы — краснит ровно эти строки.
     matrix((("E", "E", True), ("C-drain", "C-drain", True), ("Spike", "Spike", True),
             ("Разведка", "Разведка", True)), "46")
+
+    # 🔴 Девять мутаций DF-36 жили на 49 пробах (28.11.2026, DF-50; №68–№77). Пробы
+    # перенесены из расширенной копии стенда ревью DF-36 (~/.claude/tmp/df36/
+    # review2_c3613/stand2, сборка — build_stand2.py), где каждая из девяти убита.
+    # Здесь они в конце прогона, каждый список — своим циклом: №1–№67 не сдвинуты.
+    # Хвост: сырой U+2028 внутри строки JSON — splitlines() резал запись на две
+    # неразборные половины; анонс в блоке рассуждения — держит фильтр типа блока.
+    cases50 = [
+     ("сырой U+2028 в тексте второго анонса — запись цела, стреляет",
+      [turn("Lane Dx → x — потому что", U), turn("Lane C → openspec — потому что\u2028ещё текст", U)], True),
+     ("анонс в блоке рассуждения при записи ассистента — молчит",
+      [turn("Lane Dx → x — потому что", U), json.dumps({"type": "assistant", "message": {"content": [
+         {"type": "thinking", "thinking": "…", "text": "Lane C → openspec — потому что"}]}})], False),
+    ]
+    for n, (name, recs, expect) in enumerate(cases50, 1):
+        sid = f"t-df50-{n}"; sids.append(sid); unhook(sid)
+        out = run(recs if expect else recs + [turn("что-то", LOUD)], sid)
+        got = SPEAK in out
+        judge(name, got == expect and (expect or "‼ расщепи сессию САМ" in out))
+    # Хук базу только читает: в чистом доме после запуска нет ни файла базы, ни её
+    # каталога. ro↔rw проба не различает: без каталога SQLite отказывает «unable to
+    # open database file» при любом mode — ro, rw и rwc равно; их различает №77 (WAL).
+    # Красна правке, которая заводит каталог и базу (мутант db-create). В копии DF-36
+    # проба стояла до первого run_db; здесь база уже строилась — второй чистый дом.
+    ZH2 = tempfile.mkdtemp(prefix=TAG + "zcode2-")
+    run_z(None, "t-fresh-z", home=ZH2)
+    judge("ZCode: хук не заводит базу CLI сам — в чистом доме после запуска нет ни файла базы, ни её каталога",
+          not os.path.exists(os.path.join(ZH2, ".zcode", "cli", "db")))
+    # База. База авторитетна и без анонсов: [] — не None, на хвост не ходить.
+    # Фильтр роли: напоминание при СООБЩЕНИИ ЧЕЛОВЕКА (synthetic: результат
+    # сабагента, список задач) несёт строку анонса — она не наша. Предохранитель
+    # шаблона в ТЕКСТЕ ответа (№32 держит его только в части инструмента). Живая
+    # схема: sequence части — внутри сообщения, порядок задаёт время сообщения, а
+    # при равном времени — sequence сообщения. Чужой querySource в хвосте.
+    db_cases50 = [
+     ("в базе текст без анонсов, в хвосте два анонса — база авторитетна: молчит, о пороге сказано",
+      [row("просто ответ, анонса нет")], both + [zturn("что-то", LOUDZ)], None, False),
+     ("анонс в synthetic-напоминании при сообщении человека — не анонс: молчит, о пороге сказано",
+      [row("Lane B → сам — потому что"),
+       ("s", "user", "text", "<task-notification>🧭 Lane C → x — потому что</task-notification>")],
+      [zturn("что-то", LOUDZ)], None, False),
+     ("шаблон «<id>» в тексте ответа — не анонс: молчит, о пороге сказано",
+      [row("Lane B → сам — потому что"),
+       row("Шаблон канона: **Lane `<id>` → `<agent/skill>` — потому что**")],
+      [zturn("что-то", LOUDZ)], None, False),
+     ("у первого сообщения текст после рассуждения — порядок по времени сообщения: печатает C",
+      [("s", "assistant", "reasoning", "думаю"),
+       ("s", "assistant", "text", "Lane B → сам — потому что", 0),
+       row("Lane C → openspec — потому что")], None, "C", True),
+     ("два сообщения в одну миллисекунду — порядок по sequence сообщения: печатает C",
+      [row("Lane C → openspec — потому что", 0, {"ms": 1, "tc": 5, "ps": 0}),
+       row("Lane B → сам — потому что", 1, {"ms": 0, "tc": 5, "ps": 1})], None, "C", True),
+     ("запасной путь: запись querySource subagent в хвосте — не анонс: молчит, о пороге сказано",
+      GARBAGE, [zturn("Lane B → сам — потому что", UZ),
+                json.dumps({"querySource": "subagent", "response": {"text": "Lane C → openspec — потому что"}}),
+                zturn("что-то", LOUDZ)], None, False),
+    ]
+    for n, (name, rows, records, lane, speak) in enumerate(db_cases50, 1):
+        out = zctx(run_db(rows, records, f"t-db50-{n}"))
+        judge(f"ZCode, база: {name}",
+              (want(lane, ".zcode/scripts/hand.sh") in out if speak else SPEAK not in out)
+              and (speak or "‼ расщепи сессию САМ" in out))
+    # Хук базу только читает. Писатель коммитит в WAL и гибнет, не закрывая
+    # связь, — кадры остаются в WAL, и хук становится единственной связью: mode=rw
+    # на закрытии чекпоинтит базу и убирает -wal/-shm, mode=ro не трогает ни байта.
+    # Писатель — потомок os.fork(): обработчики `terminate` он наследует, выходит
+    # через os._exit — без буферов родителя и без его finally.
+    d = os.path.join(ZHOME, ".zcode", "cli", "db"); os.makedirs(d, exist_ok=True)
+    path = os.path.join(d, "db.sqlite")
+    for s in ("", "-wal", "-shm"):
+        if os.path.exists(path + s): os.unlink(path + s)
+    pid = os.fork()
+    if pid == 0:                        # писатель: коммит и гибель без закрытия связи
+        try:
+            w = sqlite3.connect(path); w.execute("pragma journal_mode=wal"); w.executescript(DB_SCHEMA)
+            w.execute("insert into session values ('t-ro', null)")
+            for i, s in enumerate(("B", "C")):
+                w.execute("insert into message values (?, 't-ro', ?, ?, ?, null)",
+                          (f"m{i}", i + 1, i + 1, json.dumps({"role": "assistant"})))
+                w.execute("insert into part values (?, ?, 't-ro', ?, ?, ?, null)",
+                          (f"p{i}", f"m{i}", i + 1, i + 1,
+                           json.dumps({"type": "text", "text": f"Lane {s} → x — потому что"}, ensure_ascii=False)))
+            w.commit()
+        except BaseException:
+            os._exit(1)
+        os._exit(0)
+    _, st = os.waitpid(pid, 0)
+    before = os.path.getsize(path)
+    zctx(run_z(None, "t-ro"))
+    judge("ZCode: хук базу не пишет — файл базы и WAL на месте, хук — последняя связь",
+          st == 0 and os.path.getsize(path) == before and os.path.exists(path + "-wal"))
+
+    # 🔴 Соседний мутант защёлки (28.11.2026, DF-50; №78, №79): защёлка ставится
+    # ЛЮБЫМ вторым событием — до фильтра STAY. №46, №47 смотрят защёлку после
+    # вызова с одним событием, строки матрицы «молчит» — вывод одного вызова:
+    # такой мутант проходил ✅ 67 ❌ 0. Пара: второе событие целиком из STAY — вызов
+    # молчит И не защёлкивает; следом в той же сессии второе событие не из STAY —
+    # печатает.
+    sid = "t-stay"; sids.append(sid); unhook(sid)
+    first = run([turn("Lane Dx → x — потому что", U), turn("Lane A → сам — потому что", U)], sid)
+    latched = os.path.exists(os.path.join(SD, sid + ".lane2"))
+    second = run([turn("Lane A → сам — потому что", U), turn("Lane B → сам — потому что", U)], sid)
+    judge("защёлка — не на второе событие из STAY: [Dx, A] молчит и не защёлкивает, следом [A, B] печатает",
+          first == "" and not latched and want("B", ".claude/scripts/hand.sh") in second)
+    sid = "t-stay-z"
+    first = zctx(run_z([zturn("Lane Dx → x — потому что", UZ), zturn("Lane A → сам — потому что", UZ)], sid))
+    latched = os.path.exists(os.path.join(ZHOME, ".claude", "state", sid + ".lane2"))
+    second = zctx(run_z([zturn("Lane A → сам — потому что", UZ), zturn("Lane B → сам — потому что", UZ)], sid))
+    judge("ZCode: защёлка — не на второе событие из STAY: [Dx, A] молчит и не защёлкивает, следом [A, B] печатает",
+          first == "" and not latched and want("B", ".zcode/scripts/hand.sh") in second)
+except SystemExit as e:      # сигнал: обработчик поднял SystemExit(128 + номер); уборка — в finally
+    if e.code not in tuple(128 + s for s in SIGNALS):
+        raise
+    cut = e.code
 finally:
     cleanup()
+if cut is not None:
+    print(f"  ❌ прогон оборван сигналом {cut - 128} ({SIGNAME[cut - 128]}): пробы после него не исполнялись")
+    ok = False; bad_n += 1
+left = leftover()
+judge("уборка: остаток после прогона — " + (", ".join(left) if left else "ничего, защёлок 0, во временном каталоге 0"),
+      not left)
 print(f"\nитог: ✅ {good_n} ❌ {bad_n}")
-sys.exit(0 if ok else 1)
+sys.exit(cut if cut is not None else (0 if ok else 1))
