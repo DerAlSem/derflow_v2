@@ -3,11 +3,11 @@ id: DF-38
 title: >-
   cacheread-mix.py: развязать «свой репо / потребители» в счёте канона и
   разложить вывод хуков по хукам в токенах (26% входа против 0,73% канона)
-status: In Progress
+status: Done
 assignee:
   - '@wb-df38'
 created_date: '2026-11-28T10:19:46Z'
-updated_date: '2026-11-28T12:42:40Z'
+updated_date: '2026-11-28T12:48:32Z'
 labels: []
 dependencies: []
 documentation:
