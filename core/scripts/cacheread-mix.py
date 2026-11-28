@@ -21,6 +21,22 @@ r"""Из ЧЕГО состоит чтение кэша: содержимое ф�
 Размер в токенах оценивается по письменности (латиница ~3,7 знака на токен,
 кириллица ~2,3) и потом нормируется на измеренный итог, так что абсолютные
 числа честные, а относительные не врут в пользу прозы.
+
+Канон. Канон — тексты скиллов и плагинов: файл внутри каталога `skills` или
+`plugins` (`CANON_PATH`) и всякий вызов инструмента `Skill`. Слово репозитория
+в пути само по себе каноном не делает: сессия внутри своего репозитория читает
+его код и сборку, а по слову она целиком падала в канон. Команда Bash — канон,
+если первый путь-подобный кусок команды (тот же, что в её тонкой метке) лежит
+в скиллах. Сессии делятся по полю `cwd`: «свой репозиторий» (`--own-repo`, по
+умолчанию `~/dev/derflow`, вместе с ворктри) и «потребители»; отчёт печатает
+канон обеих групп, общий итог — их сумма.
+
+Вывод хуков. Вложение `hook_success` получает тонкую метку
+`hook_success/<hookName> · <чем печатается>`: хук и файл первого скрипта в
+команде, без скрипта — начало команды. Отчёт складывает метки в таблицу «хук —
+токены — доля входа — записей — записей на сессию». Мера — весь словарь
+вложения: в неё входят `content` (то, что видит модель), его дубль `stdout`,
+команда и служебные поля, так что доля хуков завышена.
 """
 import argparse, collections, glob, json, os, re, sys, datetime as dt
 
@@ -29,7 +45,13 @@ ROOT = os.path.expanduser("~/.claude/projects")
 READ_BASH = re.compile(r'(?:^|[|;&(]\s*)(cat|head|tail|bat|less|more)\s|sed\s+-n', re.M)
 WRITE_BASH = re.compile(r'<<\s*[\'"]?\w*EOF|<<\s*[\'"]?PY|>\s*[~/.\w]|>>\s*[~/.\w]')
 CODE_PATH = re.compile(r'[\w./~-]*[\w-]+\.(?:py|ts|tsx|js|vue|md|json|sh|css|html|yml|yaml|sql|txt)\b')
-CANON_PATH = re.compile(r'/\.claude/(skills|plugins)/|derflow|superpowers')
+# Канон — тексты скиллов и плагинов: каталог skills или plugins в пути, будь то среда
+# (~/.claude/skills, ~/.claude/plugins) или исходник (~/dev/derflow/core/skills).
+# Слова репозитория здесь больше нет: с ним сессия внутри ~/dev/derflow целиком
+# падала в канон — любое чтение core/hooks/*.py считалось правилами. Имена
+# плагинов — тоже: superpowers держал рабочие продукты потребителей.
+CANON_PATH = re.compile(r"/(?:skills|plugins)/")
+SCRIPT = re.compile(r"[\w./~$-]+\.(?:py|sh|cmd|js|mjs|ts|rb|pl)\b")
 
 def sizes(s):
     """(знаков, токенов-оценка) для строки."""
@@ -66,6 +88,45 @@ def measure(x):
     acc = [0, 0.0, 0]; _walk(x, acc)
     return acc[0], acc[1]
 
+# Записей и сессий на тонкую метку — для таблицы хуков. Счётчики уровня модуля:
+# walk пишет, main читает.
+N_REC = collections.Counter(); N_SESS = collections.Counter(); N_SESS_HOOK = collections.Counter()
+ATT = "хуки/вложения:"
+HOOK = ATT + "hook_success/"
+
+def hook_by(cmd):
+    """Чем печатается вывод хука: файл первого скрипта в команде, иначе её начало."""
+    for w in str(cmd or "").split():
+        m = SCRIPT.search(w)
+        if m: return os.path.basename(m.group(0))
+    return re.sub(r"\s+", " ", str(cmd or "").strip())[:40]
+
+def att_fine(a):
+    """Тонкая метка вложения: тип; у hook_success — ещё хук и чем он печатается."""
+    t = str(a.get("type"))
+    if t != "hook_success": return ATT + t
+    return f"{HOOK}{a.get('hookName')} · {hook_by(a.get('command'))}"
+
+def inside(cwd, root):
+    """cwd — сам root или подкаталог; без cwd — нет."""
+    if not cwd: return False
+    rc = os.path.realpath(cwd)
+    return rc == root or rc.startswith(root + os.sep)
+
+def calibrate(tk, acc, fcat):
+    """Статика, калибровка ×k и суммы по категориям для одного набора счётчиков."""
+    nreq, actual, firsts = acc
+    est = sum(tk.values())
+    # статический префикс: у первого запроса сессии префикс = статика + первый промпт
+    stat = sorted(max(0, x - y) for x, y in firsts) if firsts else [0]
+    static = stat[len(stat)//2] if stat else 0
+    static_total = static * nreq
+    dyn_actual = max(1, actual - static_total)
+    k = dyn_actual / est if est else 1.0
+    bycat = collections.Counter()
+    for fine, v in tk.items(): bycat[fcat.get(fine, "?")] += v
+    return nreq, actual, static, static_total, dyn_actual, k, bycat
+
 def fine_of(name, inp, cat):
     n = name or "?"
     if cat in ("файлы", "файлы(bash)", "bash", "канон", "правки"):
@@ -97,7 +158,9 @@ def tool_cat(name, inp):
     if n in ("WebFetch", "WebSearch"): return "веб"
     if n == "Bash":
         cmd = str((inp or {}).get("command", "")) if isinstance(inp, dict) else ""
-        if CANON_PATH.search(cmd): return "канон"
+        # канон — если файл тонкой метки (первый путь-подобный кусок команды) в скиллах
+        m = CODE_PATH.search(cmd)
+        if m and CANON_PATH.search(m.group(0)): return "канон"
         # гетеродок и перенаправление — это ЗАПИСЬ: текст файла едет во входе вызова
         if WRITE_BASH.search(cmd): return "правки"
         return "файлы(bash)" if READ_BASH.search(cmd) else "bash"
@@ -116,7 +179,8 @@ def node_payload(r, id2name, id2inp):
     a = r.get("attachment")
     if isinstance(a, dict):
         c, tk = measure(a)
-        out.append(("хуки/вложения", "хуки/вложения:" + str(a.get("type")), c, tk))
+        fine = att_fine(a); N_REC[fine] += 1
+        out.append(("хуки/вложения", fine, c, tk))
     msg = r.get("message") or {}
     ct = msg.get("content")
     if isinstance(ct, str):
@@ -151,14 +215,17 @@ def node_payload(r, id2name, id2inp):
     return out
 
 def walk(path, tot_ch, tot_tk, acc, fcat):
-    """acc: [запросов, Σ(in+cw+cr), список статических оценок]"""
+    """acc: [запросов, Σ(in+cw+cr), список статических оценок].
+    Возвращает cwd файла — первую запись с полем `cwd` (None, если её нет)."""
     nodes, kids, roots = {}, collections.defaultdict(list), []
     id2name, id2inp = {}, {}
     orphan_att = collections.defaultdict(list)
     raw = []
+    cwd = None
     for line in open(path, encoding="utf-8", errors="replace"):
         try: r = json.loads(line)
         except Exception: continue
+        if cwd is None and r.get("cwd"): cwd = r["cwd"]
         raw.append(r)
         msg = r.get("message") or {}
         ct = msg.get("content")
@@ -183,6 +250,12 @@ def walk(path, tot_ch, tot_tk, acc, fcat):
         for extra in orphan_att.get(u, []):
             pl += node_payload(extra, id2name, id2inp)
         payload[u] = pl
+    # сессий на метку — по множеству меток файла; на хук — по множеству его меток,
+    # у хука в одной сессии бывает до пяти команд
+    labels = {fine for pl in payload.values() for _, fine, _, _ in pl}
+    for fine in labels: N_SESS[fine] += 1
+    for hook in {fine[len(HOOK):].partition(" · ")[0] for fine in labels if fine.startswith(HOOK)}:
+        N_SESS_HOOK[hook] += 1
 
     running_ch = collections.Counter(); running_tk = collections.Counter()
     for root in roots:
@@ -216,6 +289,7 @@ def walk(path, tot_ch, tot_tk, acc, fcat):
             if rid: rid_path.append((u, rid))
             stack.append((u, True, None))
             for k in kids.get(u, []): stack.append((k, False, None))
+    return cwd
 
 def main():
     ap = argparse.ArgumentParser()
@@ -223,11 +297,14 @@ def main():
     ap.add_argument("--project", default=None, help="подстрока каталога проекта")
     ap.add_argument("--dump", default=None, help="выгрузить все тонкие метки в CSV")
     ap.add_argument("--top", type=int, default=0, help="показать N крупнейших источников поимённо")
+    ap.add_argument("--own-repo", default="~/dev/derflow",
+                    help="свой репозиторий: сессия с cwd внутри него — «свой», прочие — «потребители»")
     a = ap.parse_args()
     cut = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=a.days)).timestamp()
-    tot_ch = collections.Counter(); tot_tk = collections.Counter()
-    acc = [0, 0, []]
-    fcat = {}
+    own = os.path.realpath(os.path.expanduser(a.own_repo))
+    groups = {"свой": [collections.Counter(), collections.Counter(), [0, 0, []], {}],
+              "потребители": [collections.Counter(), collections.Counter(), [0, 0, []], {}]}
+    nsess = collections.Counter(); nsub = collections.Counter(); no_cwd = 0
     files = 0
     for p in glob.glob(os.path.join(ROOT, "**", "*.jsonl"), recursive=True):
         try:
@@ -235,17 +312,25 @@ def main():
         except OSError: continue
         if a.project and a.project not in p: continue
         files += 1
-        try: walk(p, tot_ch, tot_tk, acc, fcat)
-        except Exception as e: print(f"! {p}: {e}", file=sys.stderr)
+        # файл читается один раз и целиком попадает в одну группу: cwd узнаёт сам walk
+        ch, tk, facc, fcat = collections.Counter(), collections.Counter(), [0, 0, []], {}
+        try: cwd = walk(p, ch, tk, facc, fcat)
+        except Exception as e: print(f"! {p}: {e}", file=sys.stderr); continue
+        g = "свой" if inside(cwd, own) else "потребители"
+        if not cwd: no_cwd += 1
+        (nsub if len(os.path.relpath(p, ROOT).split(os.sep)) > 2 else nsess)[g] += 1
+        ch_g, tk_g, acc_g, fcat_g = groups[g]
+        ch_g.update(ch); tk_g.update(tk); fcat_g.update(fcat)
+        acc_g[0] += facc[0]; acc_g[1] += facc[1]; acc_g[2].extend(facc[2])
 
-    nreq, actual, firsts = acc
-    est = sum(tot_tk.values())
-    # статический префикс: у первого запроса сессии префикс = статика + первый промпт
-    stat = sorted(max(0, x - y) for x, y in firsts) if firsts else [0]
-    static = stat[len(stat)//2] if stat else 0
-    static_total = static * nreq
-    dyn_actual = max(1, actual - static_total)
-    k = dyn_actual / est if est else 1.0
+    # общий итог — сумма групп: тот же, что давал инструмент до развязки
+    tot_ch = collections.Counter(); tot_tk = collections.Counter()
+    acc = [0, 0, []]
+    fcat = {}
+    for ch, tk, acc_g, fcat_g in groups.values():
+        tot_ch.update(ch); tot_tk.update(tk); fcat.update(fcat_g)
+        acc[0] += acc_g[0]; acc[1] += acc_g[1]; acc[2].extend(acc_g[2])
+    nreq, actual, static, static_total, dyn_actual, k, bycat = calibrate(tot_tk, acc, fcat)
 
     print(f"файлов транскриптов: {files}   запросов (дедуп): {nreq:,}   дней: {a.days}")
     print(f"Σ(input+cache_write+cache_read) = {actual/1e6:,.0f} M токенов — это и есть весь префиксный расход")
@@ -256,8 +341,6 @@ def main():
     print()
     print(f"{'категория':22} {'M токенов':>11} {'% динамики':>11} {'% всего':>9}")
     print("-" * 58)
-    bycat = collections.Counter()
-    for fine, v in tot_tk.items(): bycat[fcat.get(fine, "?")] += v
     rows = sorted(bycat.items(), key=lambda kv: -kv[1])
     for cat, tk in rows:
         v = tk * k
@@ -285,5 +368,38 @@ def main():
         v = sum(bycat[c] for c in cs) * k
         print(f"  {name:20} {v/1e6:8,.0f} M   {v/actual*100:5.1f}%")
     print(f"  {'статический префикс':20} {static_total/1e6:8,.0f} M   {static_total/actual*100:5.1f}%")
+
+    print()
+    print(f"КАНОН: свой репозиторий (cwd внутри {own}) против потребителей")
+    allc = 0.0
+    for g, (ch, tk, acc_g, fcat_g) in groups.items():
+        nr, act, st, st_tot, dyn, kg, bycat_g = calibrate(tk, acc_g, fcat_g)
+        canon = bycat_g["канон"] * kg; allc += canon
+        print(f"  {g:12} {nsess[g]:>4} сесс., {nsub[g]:>4} субаг., {nr:>6} запросов | вход {act/1e6:>5.0f}M"
+              f" | статика {st/1000:.1f}k | ×{kg:.2f}"
+              f" | канон {canon/1e6:>5.1f}M = {100*canon/max(1,act):.2f}% входа, {100*canon/dyn:.2f}% динамики")
+    print(f"  {'итого':12} {sum(nsess.values()):>4} сесс., {sum(nsub.values()):>4} субаг., {nreq:>6} запросов"
+          f" | канон {allc/1e6:.1f}M = {100*allc/max(1,actual):.2f}% входа")
+    print(f"  без cwd: {no_cwd} файлов — отнесены к потребителям")
+
+    hk = collections.Counter(); hk_rec = collections.Counter(); rows_by = {}
+    for fine, v in tot_tk.items():
+        if not fine.startswith(HOOK): continue
+        hook, _, what = fine[len(HOOK):].partition(" · ")
+        hk[hook] += v; hk_rec[hook] += N_REC[fine]
+        rows_by[(hook, what)] = (v, N_REC[fine])
+    if hk:
+        print()
+        print("ВЫВОД ХУКОВ — hook_success по attachment.hookName и команде:")
+        for hook, v in hk.most_common():
+            ns = N_SESS_HOOK[hook]
+            print(f"  {hook:28} {v*k/1e6:8,.1f} M {v*k/actual*100:6.2f}% {hk_rec[hook]:>7} зап."
+                  f" {hk_rec[hook]/max(1,ns):>5.1f} зап./сессию")
+            for (h, what), (w, nr) in sorted(rows_by.items(), key=lambda kv: -kv[1][0]):
+                if h == hook:
+                    print(f"      {what[:64]:64} {w*k/1e6:8,.1f} M {w*k/actual*100:6.2f}% {nr:>7} зап.")
+        print(f"  {'сумма':28} {sum(hk.values())*k/1e6:8,.1f} M {sum(hk.values())*k/actual*100:6.2f}%"
+              f" {sum(hk_rec.values()):>7} зап.")
+        print("  мера — весь словарь вложения; модель видит только content")
 
 main()
