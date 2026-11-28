@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@wb-df36'
 created_date: '2026-11-28T10:18:43Z'
-updated_date: '2026-11-28T11:47:56Z'
+updated_date: '2026-11-28T12:05:27Z'
 labels: []
 dependencies: []
 type: bug
@@ -106,4 +106,16 @@ DF-37 влита (`9e8ce51`, 14:11): `STAY = (A, D, Ops)`, пересчёт по
 База ветки уехала дальше передачи: `main` с `9e8ce51` на `9c412ef` (DF-34 влита 14:37 — `waiting-bite.sh` и две задачи, с файлами DF-36 пересечения нет). Ворктри перебазирован локально на `origin/main` без конфликтов: `d66e254` → `a2e81bd`, те же два коммита заметок. Push не делался: ветка разошлась с `origin/wb-df36`, нужен `--force-with-lease` — отдельное слово владельца.
 
 Открыто до правки: пишет ли десктопный контур в ту же базу CLI и тот же каталог rollout — от этого зависит, работает ли выбранный вариант на десктопе (критерий #8).
+
+### 15:05 МСК — до правки: повторный rebase, контракт базы, скорость, десктоп (сессия C·36.4; расщепление по хуку ctx: 173k)
+
+**Rebase повторно.** Пока шла сессия, `main` ушла с `9c412ef` на `d96ea0b`: `8af11a4` — DF-34 закрыта; `1e8bf0b` — DF-37 закрыта правками по ревью (стенд `check-context-meter.py` +49 строк — `want()`, полный текст `lane2_msg()`, «молчит» — подстроки «вторая полоса» нет в выводе целиком; doc-10 — три строки; `SKILL.md` derflow и docflow); `d96ea0b` — DF-37 закрыта. Ворктри перебазирован на `d96ea0b`; конфликт был только в doc-10 на коммите сшивки, разрешён «main + сшивка». Владелец в 15:0x разрешил rebase и `push --force-with-lease` ветки `wb-df36` на все повторы до влития DF-36; влитие в main — отдельный вопрос. Замок DF-37 снят.
+
+**Контракт базы CLI** — живой сэмпл 14:52, до парсера. Таблицы: `message(id, session_id, time_created, time_updated, data, sequence)`, `part(id, message_id, session_id, time_created, time_updated, data, sequence)`; индексы `part(session_id)`, `part(session_id, message_id, sequence)`, `message(session_id, sequence, time_created, id)`. Роль — в `message.data` (`role`); тип и текст части — в `part.data` (`type`: `text`, `reasoning`, `tool`, `step-start`, `step-finish`; текст в `text`). Синтетические сообщения — роли user (`metadata.source`, `semantics.origin: agent_runtime`). Сабагенты — отдельные сессии (`task_type = subagent_child`, `parent_id`): 1082 главных, 653 дочерних. 🔴 Части инструмента (`{"type":"tool","state":{"output":…}}`) лежат при АССИСТЕНТСКИХ сообщениях: фильтр только по роли пропустил бы шаблон «Lane <id> →» из прочитанного SKILL.md — нужен и тип части `text` (так считает и индекс `cd_zidx.py`).
+
+**Скорость кандидата запроса на живой базе** (`~/.claude/tmp/df36/dbq0.py`: join part → message, роль assistant, тип text, порядок по времени и sequence): топ-5 сессий по числу частей (1601–2881 частей) — 3–10 мс при 142–259 текстовых частях (0,04–0,09 МБ); свежие 150 главных сессий — медиана 0,8 мс, p90 1,1 мс. Прежний путь — хвост 4 МБ — 40–50 мс. Кэш позиции не нужен.
+
+**Десктоп — та же база, доказано процессами** (`~/.claude/tmp/df36/contours.py`, `lsof`): движок десктопа — цепочка `ZCode` (главный процесс `ZCode-Original.app`) → `zcode-host-local-1` → `zcode-cli`; этот процесс держит открытым `~/.zcode/cli/db/db.sqlite`, `-wal` и `-shm` — те же файлы, что движок ztui, — и стоит в `session_runtime_presence`. Иного хранилища сессий под `~/.zcode` и `~/Library/Application Support/ZCode` нет. Сессии движка десктопа с сообщениями в базе нет (его presence-сессия `sess_cffbce34` в `session` отсутствует) — живой прогон на десктопе по-прежнему нужен (критерий #8). В `session.version` с 14.11 13:05 только сборки клона (суффикс `-N`; текущая `0.18.0-5`).
+
+**Исходное зелёное до правки на новой базе** (`d96ea0b`): `check-context-meter.py` — итог: ✅ 24 ❌ 0; `ctxmeter-bite.sh` — итог: ✅ 9 ❌ 0. Копии до правки: `~/.claude/tmp/df36/meter_before.py` (хук на `main` не менялся) и `stand_before.py` (с новой базы).
 <!-- SECTION:NOTES:END -->
