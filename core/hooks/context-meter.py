@@ -21,6 +21,8 @@ ZCode (ztui и десктоп — один движок) отличается о
 контекст идёт только JSON `{"additionalContext": …}`; 3) каталог rollout —
 не журнал: файл живой сессии удаляют чужие, поэтому анонсы второй полосы
 читаются из базы CLI (`db_lanes`), а хвост rollout для них — запасной путь.
+Событие анонса в обоих контурах — один ответ ассистента; что считается второй
+полосой — у `STAY`.
 Среда опознаётся по `ZCODE_SESSION_ID` в env: движок ставит его всем
 command-хукам.
 
@@ -60,14 +62,21 @@ WARN_Z, LOUD_Z = 130_000, 170_000
 # 28.11.2026 — деплой едет следом за сборкой, и контекст сборки нужен.
 ANNOUNCE = re.compile(r"\*{0,2}Lane\s+([^\n\u2192]{1,40}?)\s*\u2192")
 STAY = ("A", "D", "Ops")     # тривиальное, консультация и деплой — ЗДЕСЬ
+# Событие — один ответ ассистента. Составная задача анонсируется «строкой на
+# часть» (derflow/SKILL.md), и это один анонс: сессия, начатая составным
+# анонсом, второй полосой не считается. Печать — первая не из STAY строка
+# ВТОРОГО события (`second_lane`). Решение владельца 28.11.2026 (DF-36):
+# правилом строк составной старт печатал на первом ходу — в эпоху ZCode
+# 9 таких печатей из 65.
 # ZCode: анонсы второй полосы — из базы CLI, только чтение, вся сессия без
 # окна (28.11.2026, DF-36). 🔴 Оба фильтра обязательны: части инструментов
 # лежат при АССИСТЕНТСКИХ сообщениях и несут шаблон «Lane <id> →» из
 # прочитанного SKILL.md; рассуждения — тоже текст при ассистенте. Порядок —
-# хронологический: детектор смотрит на ВТОРОЙ анонс.
+# хронологический, части одного сообщения идут подряд: детектор смотрит на
+# ВТОРОЕ событие.
 ZCODE_DB = "~/.zcode/cli/db/db.sqlite"
 DB_TIMEOUT = 0.5             # ожидание занятой базы, с — лимит хука 5 с
-DB_LANES = ("select p.data from part p join message m on m.id = p.message_id "
+DB_LANES = ("select p.message_id, p.data from part p join message m on m.id = p.message_id "
             "where p.session_id = ? and json_extract(m.data, '$.role') = 'assistant' "
             "and json_extract(p.data, '$.type') = 'text' "
             "order by m.time_created, m.sequence, p.sequence")
@@ -94,9 +103,9 @@ def tail_lines(path):
 
 
 def lane_ids(text):
-    """Все полосы одного текста, по порядку. Составная задача анонсируется
-    строкой на часть (derflow/SKILL.md): второй анонс — тоже анонс, а не
-    продолжение первого. Шаблон «Lane `<id>` → …» из пересказа канона — нет."""
+    """Все полосы одного текста, по порядку, — строки ОДНОГО события: составная
+    задача анонсируется строкой на часть (derflow/SKILL.md), и это один анонс,
+    а не несколько. Шаблон «Lane `<id>` → …» из пересказа канона — нет."""
     out = []
     for m in ANNOUNCE.finditer(text):
         lane = m.group(1).replace("`", "").strip(" *")
@@ -106,14 +115,21 @@ def lane_ids(text):
 
 
 def lanes(lines):
-    """Полосы анонсов по порядку. Только ТЕКСТ ассистента: в tool_result лежит
-    сам SKILL.md с шаблоном «Lane `<id>` → `<agent>`» и совпал бы (урок cost.py).
-    Сабагент отсеивается — его анонс не наш.
+    """События анонсов по порядку — список списков, строки одного ответа.
+    Только ТЕКСТ ассистента: в tool_result лежит сам SKILL.md с шаблоном
+    «Lane `<id> → `<agent>`» и совпал бы (урок cost.py). Сабагент отсеивается —
+    его анонс не наш. Запись без анонса события не создаёт.
 
     Два формата транскрипта: Claude — `type:"assistant"`, текст в
     `message.content[]`; ZCode — `querySource:"main_turn"`, текст хода в
     `response.text` (историю в `request.body.messages` НЕ читать: там
     продублирован каждый прошлый анонс на каждый ход).
+
+    Событие — один ответ: составной анонс на старте («строка на часть») второй
+    полоса не делает, вторая полоса — не из STAY строка более позднего ответа
+    (`second_lane`, решение владельца 28.11.2026). В Claude Code событие — одна
+    запись: ответ, разнесённый по записям с анонсом в каждой, в корпусе с
+    24.09 не встретился (139 записей с анонсом, 28.11.2026).
 
     Хвост в 4 МБ: у очень длинной сессии первый анонс может из него выпасть, и
     тогда детектор просто не сработает. Промолчать здесь дешевле, чем соврать.
@@ -140,13 +156,17 @@ def lanes(lines):
                     texts.append(b.get("text") or "")
         elif d.get("querySource") == "main_turn":   # ZCode
             texts = [((d.get("response") or {}).get("text") or "")]
+        event = []
         for t in texts:
-            out.extend(lane_ids(t))
+            event.extend(lane_ids(t))
+        if event:
+            out.append(event)
     return out
 
 
 def db_lanes(session):
-    """Полосы анонсов сессии из базы CLI — весь журнал, без окна.
+    """События анонсов сессии из базы CLI — весь журнал, без окна; строки
+    одного сообщения — одно событие, части сообщения идут подряд (`lanes`).
 
     `None` — база не ответила: нет файла, файл не база, в нём нет таблиц, ошибка
     запроса — или ответ пустой, сессии в базе нет (свежая до первой записи;
@@ -165,15 +185,23 @@ def db_lanes(session):
         return None
     if not rows:
         return None
-    out = []
-    for (data,) in rows:
+    out = []                         # [(сообщение, [полосы])]
+    for mid, data in rows:
         try:
             part = json.loads(data)
             if part.get("type") == "text":
-                out.extend(lane_ids(part.get("text") or ""))
+                got = lane_ids(part.get("text") or "")
+            else:
+                got = []
         except (ValueError, TypeError, AttributeError):
             continue                  # дурная строка не стоит всей базы
-    return out
+        if not got:
+            continue
+        if out and out[-1][0] == mid:
+            out[-1][1].extend(got)
+        else:
+            out.append((mid, got))
+    return [got for _, got in out]
 
 
 def context_from(lines):
@@ -326,6 +354,21 @@ def claim(latch):
     return True
 
 
+def head_token(lane):
+    """Первый токен строки анонса — до пробела, `·`, `(` или `,`."""
+    return re.split(r"[\s\u00b7(,]", lane, maxsplit=1)[0]
+
+
+def second_lane(events):
+    """Полоса печати — первая не из STAY строка ВТОРОГО события; `""` — печати
+    нет. Сравнение ТОЧНОЕ по первому токену: `startswith` посчитал бы `Dx`
+    исключением по букве D, а Dx вторым анонсом — $309 за сессию."""
+    events = events or []
+    if len(events) < 2:
+        return ""
+    return next((lane for lane in events[1] if head_token(lane) not in STAY), "")
+
+
 def main_tool():
     """Вход для `PostToolUse`. Печатает РОВНО ОДИН РАЗ за сессию — каждое из двух.
 
@@ -373,14 +416,12 @@ def main_tool():
     # тогда как «ctx: 384k» лишь состояние. Порог 300k тут сработать не успевает:
     # медиана контекста на втором анонсе — 182k, он ловит 27 сессий из 137.
     if need_lane2:
-        seen = db_lanes(session) if zcode else None
-        if seen is None:              # база не ответила — запасной путь
-            seen = lanes(tail())
-        # Сравнение ТОЧНОЕ по первому токену: `startswith` посчитал бы `Dx`
-        # исключением по букве D, а Dx вторым анонсом — $309 за сессию.
-        head = re.split(r"[\s\u00b7(,]", seen[1], maxsplit=1)[0] if len(seen) >= 2 else ""
-        if len(seen) >= 2 and head not in STAY and claim(lane2_latch):
-            out.append(lane2_msg(seen[1], zcode))
+        events = db_lanes(session) if zcode else None
+        if events is None:            # база не ответила — запасной путь
+            events = lanes(tail())
+        lane = second_lane(events)
+        if lane and claim(lane2_latch):
+            out.append(lane2_msg(lane, zcode))
     if need_loud:
         n = context_from(tail())
         if n and n >= loud and claim(loud_latch):
