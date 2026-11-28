@@ -175,7 +175,8 @@ try:
     both_ways("git-line: не git — молчит в обоих",
               os.path.join(HOOKS, "git-line.py"), {"cwd": tmp}, allow_empty=True)
 
-    # --- sha-watch: имя коммита вне main и все имена в main (28.11.2026, DF-41)
+    # --- sha-watch: имя коммита вне main и все имена в main (28.11.2026, DF-41;
+    # первый обход молчит и пишет базлайн, печать — у второго события: DF-48)
     S = os.path.join(tmp, "sha")
     os.makedirs(os.path.join(S, "backlog"))
     SDIR = os.path.join(tmp, "sha-state")
@@ -184,29 +185,41 @@ try:
     def sg(*args):
         return subprocess.run(["git", "-C", S, *CFG, *args], check=True,
                               capture_output=True, text=True).stdout.strip()
+
+    def side_name(branch, base="main"):
+        """Коммит на боковой ветке с именем, где есть и цифра, и буква a–f."""
+        sg("checkout", "-q", "-b", branch, base)
+        name = None
+        for i in range(200):
+            sg("commit", "-q", "--allow-empty", "-m", f"боковой {branch} {i}")
+            name = sg("rev-parse", "HEAD")[:7]
+            if re.search(r"[a-f]", name) and re.search(r"\d", name):
+                break
+        sg("checkout", "-q", "main")
+        return name
+
     sg("init", "-q", "-b", "main")
     open(os.path.join(S, "backlog", "a.md"), "w").write("заметка\n")
     sg("add", ".")
     sg("commit", "-q", "-m", "корень")
     on_main = sg("rev-parse", "HEAD")
-    sg("checkout", "-q", "-b", "side")
-    off_main = None
-    for i in range(200):       # имя обязано нести и цифру, и букву a–f
-        sg("commit", "-q", "--allow-empty", "-m", f"боковой {i}")
-        off_main = sg("rev-parse", "HEAD")[:7]
-        if re.search(r"[a-f]", off_main) and re.search(r"\d", off_main):
-            break
-    sg("checkout", "-q", "main")
+    off_main = side_name("side")
     open(os.path.join(S, "backlog", "side.md"), "w").write(f"ветка `{off_main}`\n")
-    both_ways("sha-watch: имя вне main — JSON равен plain",
+    # базлайн обоих прогонов: both_ways даёт zcode-прогону session_id с «-z»
+    for sid in ("t-emit-sha", "t-emit-sha-z"):
+        run(os.path.join(HOOKS, "sha-watch.py"), {"cwd": S, "session_id": sid},
+            {"SHA_WATCH_STATE_DIR": SDIR}, cwd=S)
+    off_main2 = side_name("side2", "side")   # поверх side: обе ветки вливаются ff
+    open(os.path.join(S, "backlog", "side2.md"), "w").write(f"ветка `{off_main2}`\n")
+    both_ways("sha-watch: имя вне main появилось — JSON равен plain",
               os.path.join(HOOKS, "sha-watch.py"),
               {"cwd": S, "session_id": "t-emit-sha"}, {"SHA_WATCH_STATE_DIR": SDIR},
-              cwd=S)
-    sg("merge", "-q", "--ff-only", "side")     # оба имени теперь в main
+              cwd=S, absent=off_main)
+    sg("merge", "-q", "--ff-only", "side2")    # оба имени теперь в main
     open(os.path.join(S, "backlog", "a.md"), "w").write(f"в main `{on_main}`\n")
     both_ways("sha-watch: все имена в main — молчит в обоих",
               os.path.join(HOOKS, "sha-watch.py"),
-              {"cwd": S, "session_id": "t-emit-sha2"}, {"SHA_WATCH_STATE_DIR": SDIR},
+              {"cwd": S, "session_id": "t-emit-sha"}, {"SHA_WATCH_STATE_DIR": SDIR},
               cwd=S, allow_empty=True, absent="вне истории main")
 finally:
     shutil.rmtree(tmp, ignore_errors=True)

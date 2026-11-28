@@ -64,10 +64,11 @@ SC = os.path.dirname(os.path.realpath(__file__))
 WATCH = os.environ.get("WATCH") or os.path.join(os.path.dirname(SC), "hooks",
                                                 "sha-watch.py")
 if not os.path.isfile(WATCH):
-    # Иначе 42 одинаковых красных «код 2» с путём, обрезанным до 60 знаков
+    # Иначе одинаковые красные «код 2» с путём, обрезанным до 60 знаков
     sys.exit(f"стенд: хука нет — {WATCH} (WATCH=<путь> называет копию)")
 GITCFG = ("-c", "user.name=t", "-c", "user.email=t@t")
 results = []          # (номер, имя, ошибка или None)
+kinds = {"печатает": 0, "молчит": 0}
 
 
 def git(*args, **kw):
@@ -159,12 +160,12 @@ def side(repo, name="side"):
     return sha
 
 
-def hook(cwd, session=None, zcode=False, payload=None, raw=None):
-    """Один вызов хука: (stdout, stderr, код)."""
+def hook(cwd, session=None, zcode=False, payload=None, raw=None, state=None):
+    """Один вызов хука: (stdout, stderr, код). state — иной каталог состояния."""
     env = dict(os.environ)
     env.pop("ZCODE_SESSION_ID", None)
     env["HOME"] = HOME
-    env["SHA_WATCH_STATE_DIR"] = STATE
+    env["SHA_WATCH_STATE_DIR"] = state or STATE
     if zcode:
         env["ZCODE_SESSION_ID"] = "t-stand"
     if raw is None:
@@ -179,6 +180,7 @@ def hook(cwd, session=None, zcode=False, payload=None, raw=None):
 
 
 def silent(n, name, cwd, session, **kw):
+    kinds["молчит"] += 1
     out, err, rc = hook(cwd, session, **kw)
     results.append((n, name, None if (out == "" and err == "" and rc == 0)
                     else f"код {rc}, stdout {out[:60]!r}, stderr {err[:60]!r}"))
@@ -186,6 +188,7 @@ def silent(n, name, cwd, session, **kw):
 
 def prints(n, name, cwd, session, need, forbid=(), zcode=False, **kw):
     """need — имена, каждое в своей строке вместе с путём файла [(имя, файл)]."""
+    kinds["печатает"] += 1
     out, err, rc = hook(cwd, session, zcode=zcode, **kw)
     bad = None
     lines = out.splitlines()
@@ -210,45 +213,87 @@ def prints(n, name, cwd, session, need, forbid=(), zcode=False, **kw):
     results.append((n, name, bad))
 
 
-def live_count():
-    if not os.path.isdir(LIVE):
-        return 0
-    return len([f for f in os.listdir(LIVE) if f.endswith(".sha.json")])
+def sha_files(folder):
+    """Файлы состояния (*.sha.json) в каталоге, по имени."""
+    if not os.path.isdir(folder):
+        return []
+    return sorted(f for f in os.listdir(folder) if f.endswith(".sha.json"))
 
 
-TMP = tempfile.mkdtemp(prefix="chk-sha-")
+def state_list(session, root):
+    """Перечень корня root в файле сессии; None — нет файла или корня в нём."""
+    try:
+        with open(os.path.join(STATE, session + ".sha.json"),
+                  encoding="utf-8") as f:
+            return json.load(f).get(root)
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+TMP = os.path.realpath(tempfile.mkdtemp(prefix="chk-sha-"))
+# realpath: git отдаёт корень физическим путём (macOS: /var → /private/var), и
+# ключ состояния обязан совпасть с путём фикстуры — иначе сверки файла слепы
 STATE = os.path.join(TMP, "state")
 HOME = os.path.join(TMP, "home")      # с ним зовётся хук: живой state/ не трогается
 LIVE = os.path.join(HOME, ".claude", "state")
-BEFORE = live_count()
+BEFORE = len(sha_files(LIVE))
 try:
-    # --- №1–7: одно имя вне main --------------------------------------------
+    # --- №1–7, №30, №35: одно имя вне main ----------------------------------
+    # Сессия, которой предстоит печатать, берёт базлайн до события — строки
+    # hook(…) с пометкой «базлайн»: молчание первого обхода проверяет №3.
     A = repo("a")
     m1 = commit(A, "main-один")
     m2 = g(A, "rev-parse", "HEAD")
     put(A, "backlog/task.md", f"в main: `{m1[:7]}`, `{m2}`\n")
     silent(1, "все имена в main — пусто, plain", A, "s1")
     silent(2, "все имена в main — пусто, ZCode", A, "s1", zcode=True)
+    got = state_list("s1", A)
+    kinds["молчит"] += 1
+    results.append((35, "первый обход без имён вне main ставит отметку — файл с пустым перечнем",
+                    None if got == [] else f"в файле {got!r}"))
+    # сессии в payload нет — только env; файл t-stand заводит эта строка,
+    # и в новом корне он нужен №30
+    silent(30, "сессия только из env — первый обход молчит", A, None, zcode=True)
+    got = state_list("t-stand", A)
+    results[-1] = (30, results[-1][1], results[-1][2] or (
+        None if got == [] else f"в файле {got!r}"))
     s1 = side(A)
     put(A, "backlog/task.md", f"в main: `{m1[:7]}`; ветка: `{s1[:7]}`\n")
-    prints(3, "имя вне main — первый обход даёт строку", A, "s3", [(s1[:7], "backlog/task.md")])
+    prints(35, "имя, появившееся после пустого первого обхода, печатается", A, "s1",
+           [(s1[:7], "backlog/task.md")])
+    silent(3, "имя вне main — первый обход молчит", A, "s3")
+    got = state_list("s3", A)
+    results[-1] = (3, results[-1][1], results[-1][2] or (
+        None if got == [s1[:7]] else f"в файле {got!r}"))
     silent(4, "повтор с тем же деревом пуст", A, "s3")
+    silent(5, "первый обход в ZCode — пусто, как plain", A, "s5z", zcode=True)
+    hook(A, "s5p")                                # базлайн
+    hook(A, "s5z2", zcode=True)                   # базлайн
+    s5 = side(A, "s5")
+    put(A, "backlog/five.md", f"`{s5[:7]}`\n")
     p_out = hook(A, "s5p")[0]
-    prints(5, "первый обход в ZCode — один JSON, равный plain", A, "s5z",
-           [(s1[:7], "backlog/task.md")], zcode=True)
+    prints(5, "второе событие в ZCode — один JSON, равный plain", A, "s5z",
+           [(s5[:7], "backlog/five.md")], zcode=True)
     z_out = hook(A, "s5z2", zcode=True)[0]
     results[-1] = (5, results[-1][1], results[-1][2] or (
         None if p_out and z_out and json.loads(z_out) == {"additionalContext": p_out.strip()}
         else f"JSON {z_out[:60]!r} ≠ plain {p_out[:60]!r}"))
+    hook(A, "s6")                                 # базлайн
     g(A, "merge", "-q", "--ff-only", "side")
     silent(6, "после влития в main пусто", A, "s6")
+    m3 = commit(A, "main left")                   # новое имя — из main
+    put(A, "backlog/in-main.md", f"`{m3[:7]}`\n")
+    silent(6, "цитата имени из main, появившаяся после базлайна, молчит", A, "s6")
+    hook(A, "s7")                                 # базлайн
     s7 = side(A, "side2")
     put(A, "backlog/gone.md", f"`{s7[:7]}`\n")
     prints(7, "цитата появилась", A, "s7", [(s7[:7], "backlog/gone.md")])
     os.unlink(os.path.join(A, "backlog/gone.md"))
     silent(7, "после исчезновения цитаты пусто", A, "s7")
+    put(A, "backlog/gone.md", f"`{s7[:7]}`\n")
+    silent(7, "сказанная цитата, исчезнувшая и вернувшаяся, молчит", A, "s7")
 
-    # --- №8–13: ложные --------------------------------------------------------
+    # --- №8–13, №31: ложные ---------------------------------------------------
     B = repo("b")
     bs = side(B)
     F = "backlog/fp.md"
@@ -262,6 +307,9 @@ try:
     fp = hashlib.sha256(b"derflow").hexdigest()
 
     def fp_case(n, name, text, session):
+        """Сессия берёт базлайн до цитаты: не-имя молчит и появившись."""
+        put(B, F, "заметка\n")
+        hook(B, session)                        # базлайн
         put(B, F, text + "\n")
         silent(n, name, B, session)
 
@@ -280,10 +328,11 @@ try:
     dg = digits_commit(B)
     fp_case(31, "имя без буквы a–f в сокращённой записи молчит", f"`{dg[:7]}`", "s31")
 
-    # --- №14–18: события ------------------------------------------------------
+    # --- №14–15: события ------------------------------------------------------
     C = repo("c")
     c1 = side(C, "c1")
     c2 = side(C, "c2")
+    hook(C, "s14")                              # базлайн
     put(C, "backlog/b.md", f"`{c2[:7]}`\n")
     put(C, "backlog/a.md", f"заметка `{c1[:7]}`\n")
     prints(14, "два имени в двух файлах — две строки со своими файлами", C, "s14",
@@ -293,37 +342,51 @@ try:
     prints(15, "второе новое имя не перепечатывает первое", C, "s14",
            [(c3[:7], "backlog/c.md")], forbid=(c1[:7], c2[:7]))
     silent(15, "повтор после второго события пуст", C, "s14")
+
     D = repo("d")
     d1 = side(D, "d")
     g(D, "branch", "-q", "-D", "d")
+    put(D, "backlog/d.md", "заметка\n")
+    hook(D, "s16")                              # базлайн
     put(D, "backlog/d.md", f"`{d1[:7]}`\n")
     prints(16, "висячий коммит (ветка удалена, объект жив) печатается", D, "s16",
            [(d1[:7], "backlog/d.md")])
-    g(D, "checkout", "-q", "main")
     commit(D, "main ушла")
     silent(17, "после ухода main сказанное молчит", D, "s16")
-    prints(18, "другая сессия с тем же деревом имеет свою строку", D, "s18",
-           [(d1[:7], "backlog/d.md")])
-    if results[-1][2] is None:
-        results[-1] = (18, results[-1][1],
-                       None if os.path.isfile(os.path.join(STATE, "s18.sha.json"))
-                       else "файла s18.sha.json нет")
-    # сессии в payload нет — только env; файл состояния заводит эта проба одна
-    prints(30, "сессия только из env ZCODE_SESSION_ID — первый обход даёт строку",
-           D, None, [(d1[:7], "backlog/d.md")], zcode=True)
-    if results[-1][2] is None:
-        results[-1] = (30, results[-1][1],
-                       None if os.path.isfile(os.path.join(STATE, "t-stand.sha.json"))
-                       else "файла t-stand.sha.json нет")
-    silent(30, "сессия только из env ZCODE_SESSION_ID — повтор пуст", D, None, zcode=True)
+    silent(18, "другая сессия берёт свой базлайн молча", D, "s18")
+    got = state_list("s18", D)
+    results[-1] = (18, results[-1][1], results[-1][2] or (
+        None if got == [d1[:7]] else f"в файле {got!r}"))
+    d2 = side(D, "d2")
+    put(D, "backlog/e.md", f"`{d2[:7]}`\n")
+    prints(18, "новое имя печатается каждой сессией своей строкой", D, "s18",
+           [(d2[:7], "backlog/e.md")])
+    prints(18, "…и первой сессией тоже", D, "s16", [(d2[:7], "backlog/e.md")])
+    # сессии в payload нет — только env; файл t-stand заведён в блоке A
+    silent(30, "сессия только из env — в новом корне первый обход молчит", D, None,
+           zcode=True)
+    got = state_list("t-stand", D)
+    results[-1] = (30, results[-1][1], results[-1][2] or (
+        None if got == sorted([d1[:7], d2[:7]]) else f"в файле {got!r}"))
+    d3 = side(D, "d3")
+    put(D, "backlog/f.md", f"`{d3[:7]}`\n")
+    prints(30, "сессия только из env — второе событие даёт один JSON", D, None,
+           [(d3[:7], "backlog/f.md")], zcode=True)
+    silent(30, "сессия только из env — повтор пуст", D, None, zcode=True)
 
-    # --- №19–24: обставловка --------------------------------------------------
+    # --- №19–24, №32: обставловка ---------------------------------------------
     E = repo("e")
     e1 = side(E, "e")
     put(E, "backlog/e.md", f"`{e1[:7]}`\n")
-    need = [(e1[:7], "backlog/e.md")]
-    prints(19, "без session_id печатает каждый обход — первый", E, None, need)
-    prints(19, "без session_id печатает каждый обход — второй", E, None, need)
+    files = sha_files(STATE)          # перечисление: без сессии файлов не прибавится
+    silent(19, "без session_id молчит всегда — первый", E, None)
+    silent(19, "без session_id молчит всегда — второй", E, None)
+    e2 = side(E, "e2")
+    put(E, "backlog/e2.md", f"`{e2[:7]}`\n")
+    silent(19, "без session_id новое имя не печатается", E, None)
+    got = sha_files(STATE)
+    results[-1] = (19, results[-1][1], results[-1][2] or (
+        None if got == files else f"файлов состояния {len(files)} → {len(got)}"))
     NGIT = os.path.join(TMP, "nogit")           # не git, но backlog/ есть
     put(NGIT, "backlog/n.md", "`0a1b2c3`\n")
     silent(20, "не-git пусто", NGIT, "s20")
@@ -333,32 +396,42 @@ try:
     nm = commit(NM, "master")
     put(NM, "backlog/m.md", f"`{nm[:7]}`\n")
     silent(22, "репозиторий без ветки main пусто", NM, "s22")
-    os.makedirs(os.path.join(E, "sub", "deep"))
-    prints(23, "cwd в подкаталоге читается как от корня", os.path.join(E, "sub", "deep"),
-           "s23", need)
+    SUB = os.path.join(E, "sub", "deep")
+    os.makedirs(SUB)
+    silent(23, "cwd в подкаталоге — первый обход молчит", SUB, "s23")
+    e3 = side(E, "e3")
+    put(E, "backlog/deep.md", f"`{e3[:7]}`\n")
+    prints(23, "cwd в подкаталоге читается как от корня", SUB, "s23",
+           [(e3[:7], "backlog/deep.md")])
     silent(24, "пустой stdin пусто", E, "s24", raw="")
     silent(24, "не-JSON stdin пусто", E, "s24", raw="{")
-    prints(32, "без cwd в payload корень — каталог процесса", E, "s32", need,
-           raw=json.dumps({"session_id": "s32"}))
+    RAW32 = json.dumps({"session_id": "s32"})
+    silent(32, "без cwd в payload — первый обход молчит", E, "s32", raw=RAW32)
+    e4 = side(E, "e4")
+    put(E, "backlog/e4.md", f"`{e4[:7]}`\n")
+    prints(32, "без cwd в payload корень — каталог процесса", E, "s32",
+           [(e4[:7], "backlog/e4.md")], raw=RAW32)
 
-    # --- №25–28: рабочее дерево ----------------------------------------------
+    # --- №25–27: рабочее дерево ----------------------------------------------
     F = repo("f")
     f1 = side(F, "f")
     put(F, "backlog/a.md", "заметка\n")
-    silent(25, "цитаты ещё нет", F, "s25")
+    silent(25, "цитаты ещё нет — пусто", F, "s25")
     put(F, "backlog/a.md", f"заметка `{f1[:7]}`\n")
     prints(25, "незафиксированная цитата печатается при появлении", F, "s25",
            [(f1[:7], "backlog/a.md")])
+    hook(F, "s26")                              # базлайн
     f2 = side(F, "f2")
     put(F, "backlog/sub/new.md", f"`{f2[:7]}`\n")
-    # сессия новая: первый её обход честно называет и уже виденное другой
     prints(26, "неотслеженный файл в backlog/sub читается", F, "s26",
-           [(f1[:7], "backlog/a.md"), (f2[:7], "backlog/sub/new.md")])
+           [(f2[:7], "backlog/sub/new.md")], forbid=(f1[:7],))
     W = repo("w")
     wm = g(W, "rev-parse", "HEAD")
     ws = side(W, "ws")
     WT = os.path.join(TMP, "wt")
     g(W, "worktree", "add", "-q", "-b", "wt", WT, "ws")
+    put(WT, "backlog/wt.md", "заметка\n")
+    hook(WT, "s27")                             # базлайн
     put(WT, "backlog/wt.md", f"main `{wm[:7]}`; ветка `{ws[:7]}`\n")
     prints(27, "ворктри на боковой ветке: имя ветки печатается, из main молчит",
            WT, "s27", [(ws[:7], "backlog/wt.md")], forbid=(wm[:7],))
@@ -374,6 +447,8 @@ try:
         g(T, "tag", "-d", "tmp")
         if is_name(tag):
             break
+    put(T, "backlog/tag.md", "заметка\n")
+    hook(T, "s29")                              # базлайн
     put(T, "backlog/tag.md", f"`{tag[:7]}`\n")
     prints(29, "имя аннотированного тега размалывается до коммита", T, "s29",
            [(tag[:7], "backlog/tag.md")])
@@ -386,6 +461,7 @@ try:
     U = repo("u")
     u1 = side(U, "u1")
     u2 = side(U, "u2")
+    hook(U, "s33")                              # базлайн
     fa, fx = unsorted_pair(U, ["0.md", "1.md", "2.md", "3.md", "4.md", "5.md"],
                            f"`{u1[:7]}`\n")
     da, dx = unsorted_pair(U, ["d0", "d1", "d2", "d3", "d4", "d5"],
@@ -405,14 +481,81 @@ try:
     # argument) — и глушит хука на весь репозиторий; полный ref спасает.
     G = repo("g")
     gs = side(G, "g")
+    gs2 = side(G, "g2")
+    put(G, "backlog/g.md", "заметка\n")
+    hook(G, "s34")                              # базлайн
     put(G, "backlog/g.md", f"`{gs[:7]}`\n")
     put(G, "main", "не ветка\n")
     prints(34, "файл main в корне не глушит хука", G, "s34", [(gs[:7], "backlog/g.md")])
     os.unlink(os.path.join(G, "main"))
     os.makedirs(os.path.join(G, "main"))
-    prints(34, "каталог main в корне не глушит хука", G, "s34d", [(gs[:7], "backlog/g.md")])
+    put(G, "backlog/g.md", f"`{gs[:7]}`, `{gs2[:7]}`\n")
+    prints(34, "каталог main в корне не глушит хука", G, "s34", [(gs2[:7], "backlog/g.md")])
+
+    # --- №36: имя из базлайна, пропавшее и вернувшееся ------------------------
+    V = repo("v")
+    v1 = side(V, "v1")
+    put(V, "backlog/v.md", f"`{v1[:7]}`\n")
+    hook(V, "s36")                              # базлайн
+    os.unlink(os.path.join(V, "backlog/v.md"))
+    silent(36, "имя из базлайна пропало — пусто", V, "s36")
+    v2 = side(V, "v2")
+    put(V, "backlog/w.md", f"`{v2[:7]}`\n")
+    prints(36, "новое имя при пропавшем из базлайна печатается", V, "s36",
+           [(v2[:7], "backlog/w.md")])
+    put(V, "backlog/v.md", f"`{v1[:7]}`\n")
+    silent(36, "имя из базлайна, пропавшее и вернувшееся, молчит", V, "s36")
+
+    # --- №37: отказ git на первом обходе ---------------------------------------
+    # refs/heads/main снята: rev-parse корень ещё отдаёт, rev-list отказывает
+    R = repo("r")
+    rm = g(R, "rev-parse", "HEAD")
+    r1 = side(R, "r1")
+    put(R, "backlog/r.md", f"`{r1[:7]}`\n")
+    g(R, "update-ref", "-d", "refs/heads/main")
+    silent(37, "git отказал на первом обходе — пусто", R, "s37")
+    got = state_list("s37", R)
+    results[-1] = (37, results[-1][1], results[-1][2] or (
+        None if got is None else f"отказ поставил отметку {got!r}"))
+    g(R, "update-ref", "refs/heads/main", rm)
+    silent(37, "следом успешный обход — первый, молчит", R, "s37")
+    got = state_list("s37", R)
+    results[-1] = (37, results[-1][1], results[-1][2] or (
+        None if got == [r1[:7]] else f"в файле {got!r}"))
+    r2 = side(R, "r2")
+    put(R, "backlog/r2.md", f"`{r2[:7]}`\n")
+    prints(37, "после отказа событие печатается", R, "s37",
+           [(r2[:7], "backlog/r2.md")], forbid=(r1[:7],))
+
+    # --- №38–39: памяти нет или она битая — решение владельца 28.11.2026 ------
+    O = repo("o")
+    o1 = side(O, "o1")
+    put(O, "backlog/o.md", f"`{o1[:7]}`\n")
+    RO = os.path.join(TMP, "ro")                # только чтение; под root проба слепа
+    os.makedirs(RO)
+    os.chmod(RO, 0o500)
+    silent(38, "каталог состояния недоступен на запись — первый обход пусто", O, "s38",
+           state=RO)
+    o2 = side(O, "o2")
+    put(O, "backlog/o2.md", f"`{o2[:7]}`\n")
+    silent(38, "каталог состояния недоступен на запись — появление молчит", O, "s38",
+           state=RO)
+    os.chmod(RO, 0o700)
+    Q = repo("q")
+    q1 = side(Q, "q1")
+    put(Q, "backlog/q.md", f"`{q1[:7]}`\n")
+    os.makedirs(STATE, exist_ok=True)
+    put(STATE, "s39.sha.json", "{не json")
+    silent(39, "битый файл состояния — первый обход молчит", Q, "s39")
+    got = state_list("s39", Q)
+    results[-1] = (39, results[-1][1], results[-1][2] or (
+        None if got == [q1[:7]] else f"в файле {got!r}"))
+    q2 = side(Q, "q2")
+    put(Q, "backlog/q2.md", f"`{q2[:7]}`\n")
+    prints(39, "битый файл состояния заменён базлайном — событие печатается", Q, "s39",
+           [(q2[:7], "backlog/q2.md")], forbid=(q1[:7],))
 finally:
-    after = live_count()          # до уборки: LIVE лежит в TMP
+    after = len(sha_files(LIVE))     # до уборки: LIVE лежит в TMP
     shutil.rmtree(TMP, ignore_errors=True)
     results.append((28, "хук зовётся с HOME во временном каталоге — *.sha.json под ним нет",
                     None if after == BEFORE else f"было {BEFORE}, стало {after}"))
@@ -421,5 +564,6 @@ results.sort(key=lambda r: r[0])
 bad = [r for r in results if r[2]]
 for n, name, e in results:
     print(f"  ✅ №{n} {name}" if e is None else f"  ❌ №{n} {name} — {e[:100]}")
-print(f"итог: ✅ {len(results) - len(bad)} ❌ {len(bad)}")
+print(f"итог: ✅ {len(results) - len(bad)} ❌ {len(bad)} — печатает {kinds['печатает']}, "
+      f"молчит {kinds['молчит']}, №28 хук не зовёт")
 sys.exit(0 if not bad else 1)

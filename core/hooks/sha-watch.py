@@ -20,13 +20,20 @@
 других репозиториях.
 
 Событие, а не состояние (довод `canon-drift.py`, замер v4.17): тревога,
-которую промотали сто раз, перестаёт читаться. Сказанные имена лежат в
-`~/.claude/state/<session_id>.sha.json` по корню репозитория, и печатается
-только то, чего в перечне нет. Влитие в main и исчезновение цитаты молчат.
-Первый обход сессии печатает всё вне main разом — так написаны критерии #2 и #3
-DF-41; в следующий ход они уже сказаны. Молчаливый базлайн первого обхода
-(говорить только об именах, появившихся в ходе сессии) — открытый вопрос
-владельца, пункт 11 плана DF-41.
+которую промотали сто раз, перестаёт читаться. Перечень имён, о которых сессии
+говорить нечего, лежит в `~/.claude/state/<session_id>.sha.json` по корню
+репозитория, и печатается только то, чего в перечне нет.
+
+Первый обход сессии по корню — молчаливый базлайн (DF-48): всё, что уже вне
+main, уходит в перечень без печати. Отметка ставится и при пустом перечне:
+без неё первое появившееся имя было бы принято за базлайн. Событие, за которым
+следят, — имя, появившееся в ходе сессии. Влитие в main, исчезновение цитаты и
+возвращение имени молчат: базлайн — освобождение на всю сессию, перечень
+только растёт (решение владельца 28.11.2026). Без `session_id` памяти нет —
+хуку нечего сказать, и файла он не заводит; то же при каталоге состояния,
+недоступном на запись. Проход, на котором git отказал, не считается: отказ
+отличим от пустого перечня, иначе сбой на старте оставил бы базлайн пустым, и
+следующий ход кричал бы всеми именами.
 
 Слепые пятна. Токены короче семи знаков; усечённая запись «b459ae30…72ae»;
 коммиты чужих репозиториев; hex в верхнем регистре; репозиторий без ветки
@@ -95,21 +102,25 @@ def corpus(root):
 
 
 def off_main(root, cites):
-    """{токен: файл} для тех, кто коммит этого репозитория и не в `rev-list refs/heads/main`."""
+    """{токен: файл} для тех, кто коммит этого репозитория и не в `rev-list
+    refs/heads/main`; None — git отказал, и проход не считается: пустой перечень
+    обязан отличаться от нечитаемого."""
     names = git(root, "rev-list", "refs/heads/main")
     if not names:
-        return {}
+        return None
     in_main = set(names.split())
     tokens = sorted(cites)
     out = git(root, "cat-file", "--batch-check",
               stdin="".join(t + "^{commit}\n" for t in tokens))
     if out is None:
-        return {}
+        return None
+    off = {}
     for tok, line in zip(tokens, out.splitlines()):
         parts = line.split()
         if len(parts) == 3 and parts[1] == "commit" and FULL.fullmatch(parts[0]) \
                 and parts[0] not in in_main:
-            yield tok, cites[tok][0]
+            off[tok] = cites[tok][0]
+    return off
 
 
 def statefile(state_dir, session):
@@ -151,22 +162,24 @@ def main():
         if not root or not os.path.isdir(os.path.join(root.strip(), "backlog")):
             return 0
         root = root.strip()
-        off = dict(off_main(root, corpus(root)))
-        path = None
-        if session:
-            state_dir = os.environ.get("SHA_WATCH_STATE_DIR") or \
-                os.path.expanduser("~/.claude/state")
-            path = statefile(state_dir, session)
-            off = {t: f for t, f in off.items()
-                   if t not in remembered(path).get(root, [])}
-        if off:
+        if not session:
+            return 0                  # нет памяти о первом обходе — нет и события
+        off = off_main(root, corpus(root))
+        if off is None:
+            return 0                  # git отказал: проход не считается
+        state_dir = os.environ.get("SHA_WATCH_STATE_DIR") or \
+            os.path.expanduser("~/.claude/state")
+        path = statefile(state_dir, session)
+        doc = remembered(path)
+        first = root not in doc        # первый обход сессии по этому корню
+        said = doc.get(root, [])
+        new = {} if first else {t: f for t, f in off.items() if t not in said}
+        if new:
             emit(f"⌗ {t} вне истории main — {f}"
-                 for t, f in sorted(off.items(), key=lambda kv: (kv[1], kv[0])))
-            if path:
-                doc = remembered(path)
-                said = doc.get(root, [])
-                doc[root] = sorted(set(said) | set(off))
-                remember(path, doc)
+                 for t, f in sorted(new.items(), key=lambda kv: (kv[1], kv[0])))
+        if first or new:               # базлайн пишется молча, пустой — тоже
+            doc[root] = sorted(set(said) | set(off))
+            remember(path, doc)
         return 0
     except Exception:
         return 0
