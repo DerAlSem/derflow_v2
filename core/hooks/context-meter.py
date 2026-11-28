@@ -10,16 +10,19 @@
 именно эта сумма перечитывается на КАЖДОМ следующем ходу и составляет
 основную часть счёта (замер: `~/.claude/scripts/context-spend.py`).
 
-ZCode (ztui и десктоп — один движок) отличается от Claude Code дважды, и оба
-отличия — контракт среды, а не этого скрипта (замер 09.11.2026, исходники
-`~/dev/ZCode` `packages/core/src/hooks/`): 1) `transcript_path` из stdin —
-суррогат во временном каталоге (для PostToolUse пустой, для UserPromptSubmit
-одна строка промпта), настоящий ход лежит в
-`~/.zcode/cli/rollout/model-io-<session_id>.jsonl` — записи `model_io`,
-usage в `response.usage` camelCase, сабагенты отсеиваются по `querySource`;
+ZCode (ztui и десктоп — один движок) отличается от Claude Code трижды, и все
+три — контракт среды, а не этого скрипта (замер 09.11.2026, исходники
+`~/dev/ZCode` `packages/core/src/hooks/`; третье — 28.11.2026, DF-36): 1)
+`transcript_path` из stdin — суррогат во временном каталоге (для PostToolUse
+пустой, для UserPromptSubmit одна строка промпта), настоящий ход лежит в
+`~/.zcode/cli/rollout/model-io-<session_id>.jsonl` — записи `model_io`, usage
+в `response.usage` camelCase, сабагенты отсеиваются по `querySource`;
 2) plain stdout движок молча выбрасывает как «диагностический текст» — в
-контекст идёт только JSON `{"additionalContext": …}`. Среда опознаётся по
-`ZCODE_SESSION_ID` в env: движок ставит его всем command-хукам.
+контекст идёт только JSON `{"additionalContext": …}`; 3) каталог rollout —
+не журнал: файл живой сессии удаляют чужие, поэтому анонсы второй полосы
+читаются из базы CLI (`db_lanes`), а хвост rollout для них — запасной путь.
+Среда опознаётся по `ZCODE_SESSION_ID` в env: движок ставит его всем
+command-хукам.
 
 `ctx:` — состояние, а не событие: оно ни с чем не сравнивается. Поэтому рядом
 печатаются два СОБЫТИЯ, оба машинные и даром:
@@ -34,9 +37,15 @@ usage в `response.usage` camelCase, сабагенты отсеиваются �
 файла, пауза — из его mtime. Файл на сессию, поэтому сестринские сессии не
 топчут друг друга.
 """
-import json, os, re, subprocess, sys, time
+import json, os, re, sqlite3, subprocess, sys, time
+from urllib.request import pathname2url
 
-TAIL_BYTES = 4_000_000       # хвост транскрипта; полный файл бывает сотнями МБ
+# Хвост транскрипта; полный файл бывает сотнями МБ. Для анонсов второй полосы
+# это потолок только в Claude Code (104 перехода из 137, 14.09.2026): в ZCode
+# с 28.11.2026 он — запасной путь, основной — база CLI (DB_LANES). Запись
+# rollout весит 130–490 КБ, в хвост влезает 8–30 записей, и первый анонс из
+# него выпадает — хвост видел 5 подходящих сессий из 56.
+TAIL_BYTES = 4_000_000
 WARN, LOUD = 150_000, 300_000
 # Пороги ZCode (GLM-5.3, обе среды — ztui и десктоп). Лимит модели 1М, но
 # правило владельца (09.11.2026) — тяжёлые сессии не таскать: со 130k агент
@@ -51,6 +60,18 @@ WARN_Z, LOUD_Z = 130_000, 170_000
 # 28.11.2026 — деплой едет следом за сборкой, и контекст сборки нужен.
 ANNOUNCE = re.compile(r"\*{0,2}Lane\s+([^\n\u2192]{1,40}?)\s*\u2192")
 STAY = ("A", "D", "Ops")     # тривиальное, консультация и деплой — ЗДЕСЬ
+# ZCode: анонсы второй полосы — из базы CLI, только чтение, вся сессия без
+# окна (28.11.2026, DF-36). 🔴 Оба фильтра обязательны: части инструментов
+# лежат при АССИСТЕНТСКИХ сообщениях и несут шаблон «Lane <id> →» из
+# прочитанного SKILL.md; рассуждения — тоже текст при ассистенте. Порядок —
+# хронологический: детектор смотрит на ВТОРОЙ анонс.
+ZCODE_DB = "~/.zcode/cli/db/db.sqlite"
+DB_TIMEOUT = 0.5             # ожидание занятой базы, с — лимит хука 5 с
+DB_LANES = ("select p.data from part p join message m on m.id = p.message_id "
+            "where p.session_id = ? and json_extract(m.data, '$.role') = 'assistant' "
+            "and json_extract(p.data, '$.type') = 'text' "
+            "order by m.time_created, m.sequence, p.sequence")
+UNREAD = object()            # сентинел «хвост ещё не читан» в main_tool()
 PAUSE_SEC = 2 * 3600         # ниже — перерыв, а не возврат к отложенной задаче
 STALE_SEC = 30 * 86_400      # мёртвые файлы состояния
 STATE_DIR = os.path.expanduser("~/.claude/state")
@@ -65,9 +86,23 @@ def tail_lines(path):
             if size > TAIL_BYTES:
                 f.seek(size - TAIL_BYTES)
                 f.readline()          # выбросить обрезанную строку
-            return f.read().decode("utf-8", "replace").splitlines()
+            # Режем только по "\n": splitlines() режет и по U+2028, U+2029,
+            # U+0085 и разваливает запись на две неразборные половины.
+            return f.read().decode("utf-8", "replace").split("\n")
     except OSError:
         return None
+
+
+def lane_ids(text):
+    """Все полосы одного текста, по порядку. Составная задача анонсируется
+    строкой на часть (derflow/SKILL.md): второй анонс — тоже анонс, а не
+    продолжение первого. Шаблон «Lane `<id>` → …» из пересказа канона — нет."""
+    out = []
+    for m in ANNOUNCE.finditer(text):
+        lane = m.group(1).replace("`", "").strip(" *")
+        if not lane.startswith("<"):
+            out.append(lane)
+    return out
 
 
 def lanes(lines):
@@ -83,7 +118,10 @@ def lanes(lines):
     Хвост в 4 МБ: у очень длинной сессии первый анонс может из него выпасть, и
     тогда детектор просто не сработает. Промолчать здесь дешевле, чем соврать.
     Проверка по корпусу 14.09.2026: детектор видит 104 перехода из 137 найденных
-    полным проходом (76%), остальные срезал хвост. Это потолок, а не поломка.
+    полным проходом (76%), остальные срезал хвост. Это потолок, а не поломка —
+    и потолок только Claude Code. Для ZCode с 28.11.2026 хвост — запасной путь
+    (см. db_lanes): файл живой сессии в rollout удаляют чужие (медианная жизнь
+    22 с), и хвост видел 5 подходящих сессий из 56.
     """
     out = []
     for line in lines or ():
@@ -99,14 +137,42 @@ def lanes(lines):
         if d.get("type") == "assistant":            # Claude
             for b in (d.get("message") or {}).get("content") or []:
                 if isinstance(b, dict) and b.get("type") == "text":
-                    texts.append(b.get("text", ""))
+                    texts.append(b.get("text") or "")
         elif d.get("querySource") == "main_turn":   # ZCode
             texts = [((d.get("response") or {}).get("text") or "")]
         for t in texts:
-            m = ANNOUNCE.search(t)
-            if m:
-                out.append(m.group(1).replace("`", "").strip(" *"))
-                break
+            out.extend(lane_ids(t))
+    return out
+
+
+def db_lanes(session):
+    """Полосы анонсов сессии из базы CLI — весь журнал, без окна.
+
+    `None` — база не ответила: нет файла, файл не база, в нём нет таблиц, ошибка
+    запроса — или ответ пустой, сессии в базе нет (свежая до первой записи;
+    контур, который пишет в другую базу). Тогда остаётся запасной путь — хвост
+    rollout (`lanes`). `[]` — сессия в базе есть, анонсов нет: база авторитетна,
+    на хвост не ходить.
+    """
+    try:
+        db = sqlite3.connect("file:" + pathname2url(os.path.expanduser(ZCODE_DB))
+                             + "?mode=ro", uri=True, timeout=DB_TIMEOUT)
+        try:
+            rows = db.execute(DB_LANES, (session,)).fetchall()
+        finally:
+            db.close()
+    except (sqlite3.Error, OSError, ValueError):
+        return None
+    if not rows:
+        return None
+    out = []
+    for (data,) in rows:
+        try:
+            part = json.loads(data)
+            if part.get("type") == "text":
+                out.extend(lane_ids(part.get("text") or ""))
+        except (ValueError, TypeError, AttributeError):
+            continue                  # дурная строка не стоит всей базы
     return out
 
 
@@ -291,21 +357,32 @@ def main_tool():
         return 0
     zcode = is_zcode()
     loud = LOUD_Z if zcode else LOUD
-    lines = tail_lines(zcode_transcript(session) or payload.get("transcript_path") or "")
+    # Хвост читается один раз и только тому, кому нужен: контекст берёт его
+    # всегда, анонсы в ZCode — лишь когда база не ответила (запасной путь).
+    lines = UNREAD
+
+    def tail():
+        nonlocal lines
+        if lines is UNREAD:
+            lines = tail_lines(zcode_transcript(session)
+                               or payload.get("transcript_path") or "")
+        return lines
 
     out = []
     # Событие вперёд уровня: смена полосы — это ПЕРЕХОД, и он адресный,
     # тогда как «ctx: 384k» лишь состояние. Порог 300k тут сработать не успевает:
     # медиана контекста на втором анонсе — 182k, он ловит 27 сессий из 137.
     if need_lane2:
-        seen = lanes(lines)
+        seen = db_lanes(session) if zcode else None
+        if seen is None:              # база не ответила — запасной путь
+            seen = lanes(tail())
         # Сравнение ТОЧНОЕ по первому токену: `startswith` посчитал бы `Dx`
         # исключением по букве D, а Dx вторым анонсом — $309 за сессию.
         head = re.split(r"[\s\u00b7(,]", seen[1], maxsplit=1)[0] if len(seen) >= 2 else ""
         if len(seen) >= 2 and head not in STAY and claim(lane2_latch):
             out.append(lane2_msg(seen[1], zcode))
     if need_loud:
-        n = context_from(lines)
+        n = context_from(tail())
         if n and n >= loud and claim(loud_latch):
             out.append(f"ctx: {n / 1000:.0f}k {loud_msg(zcode)}")
     if out:
