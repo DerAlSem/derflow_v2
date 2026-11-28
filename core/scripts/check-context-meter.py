@@ -210,9 +210,12 @@ def run(records, sid):
     return p.stdout.strip()
 
 def unhook(sid):   # защёлки пробы — в живом ~/.claude/state, снимаются до и после
+    # Ошибка снятия — файл уже снял параллельный прогон с тем же именем, отказ
+    # файловой системы — не обрывает уборку: остальные защёлки и временные файлы
+    # снимаются всё равно (ревью DF-40: прежде первый же OSError оставлял их).
     for suf in (".loud", ".lane2"):
-        f = os.path.join(SD, sid + suf)
-        if os.path.exists(f): os.unlink(f)
+        try: os.unlink(os.path.join(SD, sid + suf))
+        except OSError: pass
 
 U = {"input_tokens": 10, "cache_read_input_tokens": 50_000}
 LOUD = {"input_tokens": 10, "cache_read_input_tokens": 400_000}   # выше 300k обоих контрактов
