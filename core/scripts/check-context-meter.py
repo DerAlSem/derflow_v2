@@ -46,7 +46,7 @@ C, F в обоих контрактах). У остальных мутаций �
 последний анонс вместо второго, сравнение без регистра, снятый strip
 звёздочек, защёлка до проверки полосы, порог и вторая полоса не в одном вызове.
 """
-import json, os, re, shutil, subprocess, sys, tempfile
+import json, os, re, shutil, sqlite3, subprocess, sys, tempfile
 
 # 🔴 Испытываемый файл — ИЗ СВОЕГО ЧЕКАУТА: от __file__ физическим путём; хук
 # лежит уровнем выше (стенд — в core/scripts, хук — в core/hooks). METER=
@@ -132,6 +132,13 @@ cases = [
   [turn("Lane C → openspec — потому что", U),
    json.dumps({"type":"user","message":{"content":[{"type":"tool_result",
      "content":"> **Lane `<id>` → `<agent/skill>` — потому что**"}]}}, ensure_ascii=False)], False),
+ # 🔴 Два анонса в ОДНОМ ответе (28.11.2026, DF-36): составная задача
+ # анонсируется строкой на часть, а поиск с `break` брал с записи первый —
+ # вторая полоса не видна была никогда. Тот же код — в контракте ZCode, №4–5.
+ ("два анонса в одном ответе, второй B — стреляет",
+  [turn("Lane C → openspec — потому что\n\nLane B → сам — потому что", U)], True),
+ ("те же два анонса, вторая A — молчит",
+  [turn("Lane C → openspec — потому что\n\nLane A → сам — потому что", U)], False),
 ]
 sids = []
 for n, (name, recs, expect) in enumerate(cases):
@@ -187,8 +194,9 @@ def zturn(text=None, usage=None):
 
 def run_z(records, sid):
     d = os.path.join(ZHOME, ".zcode", "cli", "rollout"); os.makedirs(d, exist_ok=True)
-    open(os.path.join(d, f"model-io-{sid}.jsonl"), "w", encoding="utf-8").write(
-        "\n".join(records) + "\n")
+    if records is not None:     # None — файла сессии в rollout нет: его удалила ротация
+        open(os.path.join(d, f"model-io-{sid}.jsonl"), "w", encoding="utf-8").write(
+            "\n".join(records) + "\n")
     env = dict(os.environ, HOME=ZHOME, ZCODE_SESSION_ID=sid)
     p = subprocess.run([sys.executable, H, "--tool"], input=json.dumps(
         {"session_id": sid, "cwd": "/tmp"}), capture_output=True, text=True, env=env)
@@ -246,6 +254,99 @@ try:
                   f"{'печатает' if speak else 'молчит, о пороге сказано'}",
                   (got if speak else SPEAK not in out) and hand in out
                   and (speak or "‼ расщепи сессию САМ" in out))
+
+    # 🔴 ZCode: анонсы из базы CLI, хвост rollout — запасной путь (28.11.2026,
+    # DF-36). Причина редких печатей: каталог rollout — не журнал. Писатель держит
+    # три файла на все сессии сразу, файл живой сессии удаляют чужие (медианная
+    # жизнь 22 с), и окно детектора — записи с последнего заведения файла. База
+    # здесь поддельная, по живой схеме: роль — в `message.data`, тип части и
+    # текст — в `part.data`; живую читать нельзя — чужие замеры. До правки
+    # красны ровно №1 (хвост), №3 (ротация), №4 (два анонса в одном отклике).
+    GARBAGE, EMPTY = object(), object()      # файл не база; база без таблиц
+    DB_SCHEMA = """create table session (id text primary key, parent_id text);
+create table message (id text primary key,
+  session_id text not null references session(id) on delete cascade,
+  time_created integer not null, time_updated integer not null,
+  data text not null, sequence integer);
+create table part (id text primary key,
+  message_id text not null references message(id) on delete cascade,
+  session_id text not null, time_created integer not null,
+  time_updated integer not null, data text not null, sequence integer);
+create index part_session_idx on part(session_id);
+create index message_session_sequence_idx on message(session_id, sequence, time_created, id);
+"""
+
+    def run_db(rows, records, sid):
+        """rows — (сессия, роль, тип части, текст[, № сообщения]): «s» — сама
+        сессия, пятый элемент прилепляет часть к чужому сообщению. Запуск —
+        тот же, что в матрице: HOME подменён, база ложится в ZHOME."""
+        d = os.path.join(ZHOME, ".zcode", "cli", "db"); os.makedirs(d, exist_ok=True)
+        path = os.path.join(d, "db.sqlite")
+        if os.path.exists(path): os.unlink(path)
+        if rows is GARBAGE:
+            open(path, "wb").write(b"not a database\n" * 64)
+        else:
+            db = sqlite3.connect(path)
+            if rows is not EMPTY:
+                db.executescript(DB_SCHEMA)
+                made = set()
+                for i, (ses, role, kind, text, *at) in enumerate(rows):
+                    key = at[0] if at else i                     # № сообщения
+                    if key not in made:
+                        made.add(key)
+                        db.execute("insert or ignore into session values (?, ?)",
+                                   (ses, "s" if ses != "s" else None))
+                        db.execute("insert into message values (?, ?, ?, ?, ?, ?)",
+                                   (f"m{key}", ses, key, key, json.dumps({"role": role}), 0))
+                    data = ({"type": "tool", "tool": "Read", "callID": f"call{i}",
+                             "state": {"status": "completed", "output": text}}
+                            if kind == "tool" else {"type": kind, "text": text})
+                    db.execute("insert into part values (?, ?, ?, ?, ?, ?, ?)", (
+                        f"p{i}", f"m{key}", ses, key, key,
+                        json.dumps(data, ensure_ascii=False), i))
+            db.commit(); db.close()
+        return run_z(records, sid)
+
+    PAD = zturn("набивка" * 60_000, UZ)      # тяжёлая базовая запись, как в автономном прогоне
+    def row(text, *more): return ("s", "assistant", "text", text, *more)
+    both = [zturn("Lane B → сам — потому что", UZ), zturn("Lane C → openspec — потому что", UZ)]
+    # Элементы строки: что случилось, ряды базы, записи rollout (None — файла
+    # нет), полоса печати, печатает ли.
+    db_cases = [
+     ("хвост 4 МБ срезал первый анонс — база видит оба, вторая B — печатает",
+      [row("Lane Dx → x — потому что"), row("Lane B → сам — потому что")],
+      [zturn("Lane Dx → x — потому что", UZ)] + [PAD] * 6 + [zturn("Lane B → сам — потому что", UZ)],
+      "B", True),
+     ("то же, вторая Ops — молчит, о пороге сказано",
+      [row("Lane B → сам — потому что"), row("Lane Ops → x — потому что")],
+      [zturn("Lane B → сам — потому что", UZ)] + [PAD] * 6
+      + [zturn("Lane Ops → x — потому что", UZ), zturn("что-то", LOUDZ)], "Ops", False),
+     ("ротация: файла сессии в rollout нет — база видит оба, вторая C — печатает",
+      [row("Lane B → сам — потому что"), row("Lane C → openspec — потому что")], None, "C", True),
+     ("два анонса в одном отклике, вторая F — печатает",
+      [row("Lane B → сам — потому что\n\nLane F → x — потому что")], None, "F", True),
+     ("то же, вторая A — молчит, о пороге сказано",
+      [row("Lane B → сам — потому что\n\nLane A → x — потому что")], [zturn("что-то", LOUDZ)],
+      "A", False),
+     ("рассуждение и часть инструмента при том же сообщении — не анонс: молчит, о пороге сказано",
+      [row("Lane B → сам — потому что"),
+       ("s", "assistant", "reasoning", "Lane C → openspec — потому что", 0),
+       ("s", "assistant", "tool", "> **Lane `<id>` → `<agent/skill>` — потому что**", 0)],
+      [zturn("что-то", LOUDZ)], None, False),
+     ("анонс САБАГЕНТА — другая сессия в базе: молчит, о пороге сказано",
+      [row("Lane B → сам — потому что"),
+       ("sub", "assistant", "text", "Lane C → openspec — потому что")],
+      [zturn("что-то", LOUDZ)], None, False),
+     ("запасной путь: файл базы — не база, анонсы из хвоста — печатает", GARBAGE, both, "C", True),
+     ("запасной путь: этой сессии в базе нет, анонсы из хвоста — печатает",
+      [("other", "assistant", "text", "Lane Z → x — потому что")], both, "C", True),
+     ("запасной путь: в базе нет таблиц, анонсы из хвоста — печатает", EMPTY, both, "C", True),
+    ]
+    for n, (name, rows, records, lane, speak) in enumerate(db_cases, 1):
+        out = zctx(run_db(rows, records, f"t-db{n}"))
+        judge(f"ZCode, база: {name}",
+              (want(lane, ".zcode/scripts/hand.sh") in out if speak else SPEAK not in out)
+              and (speak or "‼ расщепи сессию САМ" in out))
 finally:
     shutil.rmtree(ZHOME, ignore_errors=True)
 
