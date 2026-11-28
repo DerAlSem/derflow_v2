@@ -94,7 +94,7 @@ t-db<N> — на правленом хуке красны были те же т�
 фильтр сессии снят — ✅ 35 ❌ 2 (№33, №35); Ops выведена из STAY — ✅ 34 ❌ 3
 (№13, №20, №28); A выведена из STAY — ✅ 34 ❌ 3 (№2, №15, №22).
 """
-import json, os, re, shutil, sqlite3, subprocess, sys, tempfile
+import glob, json, os, re, shutil, signal, sqlite3, subprocess, sys, tempfile
 
 # 🔴 Испытываемый файл — ИЗ СВОЕГО ЧЕКАУТА: от __file__ физическим путём; хук
 # лежит уровнем выше (стенд — в core/scripts, хук — в core/hooks). METER=
@@ -106,6 +106,15 @@ OWN = os.path.join(os.path.dirname(HERE), "hooks", "context-meter.py")
 H = os.environ.get("METER") or OWN
 NAMED = "METER" in os.environ
 SD = os.path.expanduser("~/.claude/state")
+
+# 🔴 Всё, что прогон заводит во временном каталоге, — под тегом этого процесса:
+# уборка в finally находит файлы по тегу, даже если сигнал пришёл между созданием
+# файла и первым вызовом хука. Имена сессий — под ними стенд подаёт хуку
+# фиктивные сессии; их защёлки уборка снимает.
+TAG = f"ctxmeter-{os.getpid()}-"
+sids, mx_sids = [], []
+FIXED = ["t-latch", "t-loud", "t-third", "t-claim", "t-both"]
+ZHOME = None
 
 # 🔴 Статическая половина укуса про файл — стенд читает свой текст без
 # комментариев: каждое упоминание интерпретатора в списке (`sys.executable`,
@@ -142,16 +151,18 @@ def turn(text=None, usage=None, sidechain=False, role="assistant"):
     return json.dumps(rec, ensure_ascii=False)
 
 def run(records, sid):
-    fd, path = tempfile.mkstemp(suffix=".jsonl"); os.close(fd)
-    open(path, "w", encoding="utf-8").write("\n".join(records) + "\n")
-    # ZCODE_SESSION_ID снимается при каждом запуске: по нему хук переходит на
-    # контракт ZCode — JSON и пороги 130k/170k. Для хука правильно, для стенда —
-    # чужой приказ: проба про порог написана про контракт Claude Code (300k).
-    env = dict(os.environ); env.pop("ZCODE_SESSION_ID", None)
-    p = subprocess.run([sys.executable, H, "--tool"], input=json.dumps(
-        {"session_id": sid, "transcript_path": path, "cwd": "/tmp"}),
-        capture_output=True, text=True, env=env)
-    os.unlink(path)
+    fd, path = tempfile.mkstemp(prefix=TAG, suffix=".jsonl"); os.close(fd)
+    try:
+        open(path, "w", encoding="utf-8").write("\n".join(records) + "\n")
+        # ZCODE_SESSION_ID снимается при каждом запуске: по нему хук переходит на
+        # контракт ZCode — JSON и пороги 130k/170k. Для хука правильно, для стенда —
+        # чужой приказ: проба про порог написана про контракт Claude Code (300k).
+        env = dict(os.environ); env.pop("ZCODE_SESSION_ID", None)
+        p = subprocess.run([sys.executable, H, "--tool"], input=json.dumps(
+            {"session_id": sid, "transcript_path": path, "cwd": "/tmp"}),
+            capture_output=True, text=True, env=env)
+    finally:
+        os.unlink(path)
     return p.stdout.strip()
 
 def unhook(sid):   # защёлки пробы — в живом ~/.claude/state, снимаются до и после
@@ -192,120 +203,149 @@ cases = [
   [turn("Lane Dx → debugging — потому что", U),
    turn("Lane D · консультация → system-architect — потому что\n\nLane B → сам — потому что", U)], True),
 ]
-sids = []
-for n, (name, recs, expect) in enumerate(cases):
-    sid = "t-" + name[:8].replace(" ", ""); sids.append(sid)
-    unhook(sid)
-    # «Молчит» — с положительной половиной: тот же прогон говорит о пороге.
-    out = run(recs if expect else recs + [turn("что-то", LOUD)], sid)
-    got = SPEAK in out
-    judge(name, got == expect and (expect or "‼ расщепи сессию САМ" in out))
-    if n == 0: first = got
 
-# 🔴 Какой файл здесь проверяется. Из ворктри стенд гонял живой хук КОРНЯ и был
-# зелёным на любой правке ворктри (25.11.2026, DF-22). Живая половина: путь —
-# файл своего чекаута либо назван METER=, и он же дал первый выстрел — заглушке
-# здесь зеленеть нечего. Статическая — у определения H: вызов мимо переменной
-# виден только по тексту стенда.
-if first and not byp and (NAMED or H == OWN):
-    judge("🔴 испытываемый файл — тот же чекаут, что и стенд (или назван METER=), и он же дал первый выстрел", True)
-else:
-    print(f"  ❌ 🔴 испытываемый файл: {H} — вне своего чекаута, запуск мимо переменной пути или первый выстрел не получен"
-          f"{'; ' + byp if byp else ''}")
-    ok = False; bad_n += 1
+# 🔴 Обрыв прогона (28.11.2026, DF-40). Прежде `run()` и финальный `unhook` стояли
+# вне `try/finally`: SIGINT через 0,55 с оставлял в живом ~/.claude/state 14
+# защёлок, SIGTERM — то же и каталог временного дома. Теперь весь прогон — в
+# одном `try/finally`. SIGTERM по умолчанию убивает процесс без finally и
+# переведён в SystemExit: уходит в тот же finally, что и SIGINT.
+def cleanup():
+    """Снимает защёлки имён, которые стенд подаёт хуку (контракт Claude Code
+    пишет их в живой ~/.claude/state), и всё заведённое этим процессом во
+    временном каталоге — по тегу с pid."""
+    signal.signal(signal.SIGINT, signal.SIG_IGN)      # второй сигнал не рвёт уборку
+    for sid in sids + FIXED + mx_sids:
+        unhook(sid)
+    for p in glob.glob(os.path.join(tempfile.gettempdir(), TAG + "*")):
+        if os.path.isdir(p):
+            shutil.rmtree(p, ignore_errors=True)
+        else:
+            try: os.unlink(p)
+            except OSError: pass
 
-# защёлка: второй вызов молчит
-sid = "t-latch"; unhook(sid)
-recs = [turn("Lane Dx → x — потому что", U), turn("Lane C → openspec — потому что", U)]
-a, b = run(recs, sid), run(recs, sid)
-judge("защёлка: печатает один раз за сессию", SPEAK in a and b == "")
 
-# громкий порог по-прежнему работает — и в контракте Claude Code: вывод зовёт
-# ~/.claude/scripts/hand.sh, и ни одна строка не начинается с «{» (JSON —
-# контракт ZCode, в него хук переходит по ZCODE_SESSION_ID).
-sid = "t-loud"; unhook(sid)
-out = run([turn("что-то", LOUD)], sid)
-judge("порог 300k не сломан, вывод — контракт Claude Code",
-      "‼ расщепи сессию САМ" in out and ".claude/scripts/hand.sh" in out
-      and not any(line.startswith("{") for line in out.splitlines()))
+def terminate(signum, frame):
+    raise SystemExit(128 + signum)
 
-# 🔴 Матрица «вторая полоса × контракт» (28.11.2026, DF-37). Исключение Ops —
-# решение владельца: деплой едет следом за сборкой, и контекст сборки нужен.
-# Каждое «молчит» стоит рядом с парным «B — печатает» и с ходом контекстом 400k.
-# До правки хук гонялся только в контракте Claude Code: run() снимает
-# ZCODE_SESSION_ID, а в контракте ZCode хук читает не transcript_path, а
-# ~/.zcode/cli/rollout/model-io-<session_id>.jsonl. Подложить свой файл в живой
-# rollout — засорить чужие замеры, поэтому дочернему процессу подменяется HOME:
-# и rollout, и защёлки ложатся во временную папку. Запись — формата ZCode:
-# querySource main_turn, текст хода в response.text, контекст в
-# response.usage.inputTokens.
-def zturn(text=None, usage=None):
-    rec = {"querySource": "main_turn",
-           "response": {"text": text or "", "usage": usage or {}}}
-    return json.dumps(rec, ensure_ascii=False)
 
-def run_z(records, sid):
-    d = os.path.join(ZHOME, ".zcode", "cli", "rollout"); os.makedirs(d, exist_ok=True)
-    if records is not None:     # None — файла сессии в rollout нет: его удалила ротация
-        open(os.path.join(d, f"model-io-{sid}.jsonl"), "w", encoding="utf-8").write(
-            "\n".join(records) + "\n")
-    env = dict(os.environ, HOME=ZHOME, ZCODE_SESSION_ID=sid)
-    p = subprocess.run([sys.executable, H, "--tool"], input=json.dumps(
-        {"session_id": sid, "cwd": "/tmp"}), capture_output=True, text=True, env=env)
-    return p.stdout.strip()
-
-def zctx(out):
-    """Текст из JSON-строки контракта ZCode; не JSON — пусто, и проба краснеет."""
-    try:
-        return json.loads(out)["additionalContext"]
-    except (ValueError, KeyError, TypeError):
-        return ""
-
-# Исключение смотрит только на ВТОРУЮ полосу, поэтому первая в матрице — Ops
-# всюду, кроме строки самой Ops: «Ops, затем B» обязано печатать.
-# Строка Ops — формой шаблона канона, в бэктиках (`SKILL.md`: «Lane `<id>` → …»):
-# хук снимает бэктики отдельным replace, а голое слово эту ветку не проверяет —
-# мутант без replace проходил ✅ 24 ❌ 0. Остальные строки — голым словом, как
-# пишет большинство сессий. Элементы строки: написание в анонсе, полоса,
-# которую называет печать, печатает ли.
-LANES = (("`Ops`", "Ops", False), ("B", "B", True), ("A", "A", False),
-         ("D · консультация", "D", False), ("Dx", "Dx", True), ("C", "C", True),
-         ("F", "F", True))
-UZ, LOUDZ = {"inputTokens": 50_010}, {"inputTokens": 400_000}
-ZHOME = tempfile.mkdtemp(prefix="ctxmeter-zcode-")
-mx_sids = []
-
-def want(lane, hand):
-    """Полный текст lane2_msg() — по памяти стенда, не из хука: сокращённый или
-    переписанный текст печати обязан покраснеть, иначе «текст тот же» не держит
-    ни одна проба."""
-    return (f"‼ {SPEAK} в сессии ({lane}) — она открывается НОВОЙ сессией: "
-            f"допиши хендофф до «здесь и сейчас» и позови ~/{hand} <каталог> [файл] "
-            f"(derflow/SKILL.md)")
-
+signal.signal(signal.SIGTERM, terminate)
 try:
-    for contract in ("Claude Code", "ZCode"):
-        hand = ".zcode/scripts/hand.sh" if contract == "ZCode" else ".claude/scripts/hand.sh"
-        for form, lane, speak in LANES:
-            first = "Dx" if lane == "Ops" else "Ops"
-            sid = "t-mx-" + lane.lower()
-            if contract == "ZCode":
-                recs = [zturn(f"Lane {first} → x — потому что", UZ),
-                        zturn(f"Lane {form} → x — потому что", UZ)]
-                out = zctx(run_z(recs + ([] if speak else [zturn("что-то", LOUDZ)]), sid + "-z"))
-            else:
-                recs = [turn(f"Lane {first} → x — потому что", U),
-                        turn(f"Lane {form} → x — потому что", U)]
-                mx_sids.append(sid); unhook(sid)
-                out = run(recs + ([] if speak else [turn("что-то", LOUD)]), sid)
-            # «Печатает» — полный текст lane2_msg(). «Молчит» — подстроки
-            # «вторая полоса» в выводе нет целиком, а не только с этой полосой
-            # в скобках: печать с другой полосой в скобках — тоже печать.
-            got = want(lane, hand) in out
-            judge(f"{contract}: вторая полоса {form} — "
-                  f"{'печатает' if speak else 'молчит, о пороге сказано'}",
-                  (got if speak else SPEAK not in out) and hand in out
-                  and (speak or "‼ расщепи сессию САМ" in out))
+    for n, (name, recs, expect) in enumerate(cases):
+        sid = "t-" + name[:8].replace(" ", ""); sids.append(sid)
+        unhook(sid)
+        # «Молчит» — с положительной половиной: тот же прогон говорит о пороге.
+        out = run(recs if expect else recs + [turn("что-то", LOUD)], sid)
+        got = SPEAK in out
+        judge(name, got == expect and (expect or "‼ расщепи сессию САМ" in out))
+        if n == 0: first = got
+
+    # 🔴 Какой файл здесь проверяется. Из ворктри стенд гонял живой хук КОРНЯ и был
+    # зелёным на любой правке ворктри (25.11.2026, DF-22). Живая половина: путь —
+    # файл своего чекаута либо назван METER=, и он же дал первый выстрел — заглушке
+    # здесь зеленеть нечего. Статическая — у определения H: вызов мимо переменной
+    # виден только по тексту стенда.
+    if first and not byp and (NAMED or H == OWN):
+        judge("🔴 испытываемый файл — тот же чекаут, что и стенд (или назван METER=), и он же дал первый выстрел", True)
+    else:
+        print(f"  ❌ 🔴 испытываемый файл: {H} — вне своего чекаута, запуск мимо переменной пути или первый выстрел не получен"
+              f"{'; ' + byp if byp else ''}")
+        ok = False; bad_n += 1
+
+    # защёлка: второй вызов молчит
+    sid = "t-latch"; unhook(sid)
+    recs = [turn("Lane Dx → x — потому что", U), turn("Lane C → openspec — потому что", U)]
+    a, b = run(recs, sid), run(recs, sid)
+    judge("защёлка: печатает один раз за сессию", SPEAK in a and b == "")
+
+    # громкий порог по-прежнему работает — и в контракте Claude Code: вывод зовёт
+    # ~/.claude/scripts/hand.sh, и ни одна строка не начинается с «{» (JSON —
+    # контракт ZCode, в него хук переходит по ZCODE_SESSION_ID).
+    sid = "t-loud"; unhook(sid)
+    out = run([turn("что-то", LOUD)], sid)
+    judge("порог 300k не сломан, вывод — контракт Claude Code",
+          "‼ расщепи сессию САМ" in out and ".claude/scripts/hand.sh" in out
+          and not any(line.startswith("{") for line in out.splitlines()))
+
+    # 🔴 Матрица «вторая полоса × контракт» (28.11.2026, DF-37). Исключение Ops —
+    # решение владельца: деплой едет следом за сборкой, и контекст сборки нужен.
+    # Каждое «молчит» стоит рядом с парным «B — печатает» и с ходом контекстом 400k.
+    # До правки хук гонялся только в контракте Claude Code: run() снимает
+    # ZCODE_SESSION_ID, а в контракте ZCode хук читает не transcript_path, а
+    # ~/.zcode/cli/rollout/model-io-<session_id>.jsonl. Подложить свой файл в живой
+    # rollout — засорить чужие замеры, поэтому дочернему процессу подменяется HOME:
+    # и rollout, и защёлки ложатся во временную папку. Запись — формата ZCode:
+    # querySource main_turn, текст хода в response.text, контекст в
+    # response.usage.inputTokens.
+    def zturn(text=None, usage=None):
+        rec = {"querySource": "main_turn",
+               "response": {"text": text or "", "usage": usage or {}}}
+        return json.dumps(rec, ensure_ascii=False)
+
+    def run_z(records, sid):
+        d = os.path.join(ZHOME, ".zcode", "cli", "rollout"); os.makedirs(d, exist_ok=True)
+        if records is not None:     # None — файла сессии в rollout нет: его удалила ротация
+            open(os.path.join(d, f"model-io-{sid}.jsonl"), "w", encoding="utf-8").write(
+                "\n".join(records) + "\n")
+        env = dict(os.environ, HOME=ZHOME, ZCODE_SESSION_ID=sid)
+        p = subprocess.run([sys.executable, H, "--tool"], input=json.dumps(
+            {"session_id": sid, "cwd": "/tmp"}), capture_output=True, text=True, env=env)
+        return p.stdout.strip()
+
+    def zctx(out):
+        """Текст из JSON-строки контракта ZCode; не JSON — пусто, и проба краснеет."""
+        try:
+            return json.loads(out)["additionalContext"]
+        except (ValueError, KeyError, TypeError):
+            return ""
+
+    # Исключение смотрит только на ВТОРУЮ полосу, поэтому первая в матрице — Ops
+    # всюду, кроме строки самой Ops: «Ops, затем B» обязано печатать.
+    # Строка Ops — формой шаблона канона, в бэктиках (`SKILL.md`: «Lane `<id>` → …»):
+    # хук снимает бэктики отдельным replace, а голое слово эту ветку не проверяет —
+    # мутант без replace проходил ✅ 24 ❌ 0. Остальные строки — голым словом, как
+    # пишет большинство сессий. Элементы строки: написание в анонсе, полоса,
+    # которую называет печать, печатает ли.
+    LANES = (("`Ops`", "Ops", False), ("B", "B", True), ("A", "A", False),
+             ("D · консультация", "D", False), ("Dx", "Dx", True), ("C", "C", True),
+             ("F", "F", True))
+    UZ, LOUDZ = {"inputTokens": 50_010}, {"inputTokens": 400_000}
+    ZHOME = tempfile.mkdtemp(prefix=TAG + "zcode-")
+
+    def want(lane, hand):
+        """Полный текст lane2_msg() — по памяти стенда, не из хука: сокращённый или
+        переписанный текст печати обязан покраснеть, иначе «текст тот же» не держит
+        ни одна проба."""
+        return (f"‼ {SPEAK} в сессии ({lane}) — она открывается НОВОЙ сессией: "
+                f"допиши хендофф до «здесь и сейчас» и позови ~/{hand} <каталог> [файл] "
+                f"(derflow/SKILL.md)")
+
+    def matrix(rows, tag):
+        """Строки «вторая полоса × контракт»: обе воронки, печатает или молчит.
+        tag — в имени сессии: у строк закалки (DF-40) своё, защёлки не пересекаются."""
+        for contract in ("Claude Code", "ZCode"):
+            hand = ".zcode/scripts/hand.sh" if contract == "ZCode" else ".claude/scripts/hand.sh"
+            for n, (form, lane, speak) in enumerate(rows):
+                first = "Dx" if lane == "Ops" else "Ops"
+                sid = f"t-mx{tag}-{n}{lane.lower()}"
+                if contract == "ZCode":
+                    recs = [zturn(f"Lane {first} → x — потому что", UZ),
+                            zturn(f"Lane {form} → x — потому что", UZ)]
+                    out = zctx(run_z(recs + ([] if speak else [zturn("что-то", LOUDZ)]), sid + "-z"))
+                else:
+                    recs = [turn(f"Lane {first} → x — потому что", U),
+                            turn(f"Lane {form} → x — потому что", U)]
+                    mx_sids.append(sid); unhook(sid)
+                    out = run(recs + ([] if speak else [turn("что-то", LOUD)]), sid)
+                # «Печатает» — полный текст lane2_msg(). «Молчит» — подстроки
+                # «вторая полоса» в выводе нет целиком, а не только с этой полосой
+                # в скобках: печать с другой полосой в скобках — тоже печать.
+                got = want(lane, hand) in out
+                judge(f"{contract}: вторая полоса {form} — "
+                      f"{'печатает' if speak else 'молчит, о пороге сказано'}",
+                      (got if speak else SPEAK not in out) and hand in out
+                      and (speak or "‼ расщепи сессию САМ" in out))
+
+    matrix(LANES, "")
 
     # 🔴 ZCode: анонсы из базы CLI, хвост rollout — запасной путь (28.11.2026,
     # DF-36). Причина редких печатей: каталог rollout — не журнал. Писатель держит
@@ -410,9 +450,55 @@ create index message_session_sequence_idx on message(session_id, sequence, time_
         judge(f"ZCode, база: {name}",
               (want(lane, ".zcode/scripts/hand.sh") in out if speak else SPEAK not in out)
               and (speak or "‼ расщепи сессию САМ" in out))
-finally:
-    shutil.rmtree(ZHOME, ignore_errors=True)
 
-for sid in sids + ["t-latch", "t-loud"] + mx_sids: unhook(sid)
+
+    # 🔴 Закалка по шести мутациям критика DF-37 (28.11.2026, DF-40; №38–№49).
+    # На стенде 37 проб каждая проходила ✅ 37 ❌ 0; прежние пробы не тронуты.
+    # Одиночному вызову не видны две: хук звался раз на сессию, с историей
+    # целиком, а в живой сессии он зовётся на каждом ходу, и второй анонс
+    # приходит позже (№46–№49). Остальные четыре — третий анонс и написания,
+    # которых в матрице не было.
+    # Третий анонс — не вторая полоса: детектор смотрит на второе событие, предел
+    # правила описан в doc-10 (решение DF-37, Н4). Мутант «последний анонс вместо
+    # второго» печатал B.
+    sid = "t-third"; unhook(sid)
+    out = run([turn("Lane Dx → x — потому что", U), turn("Lane A → сам — потому что", U),
+               turn("Lane B → сам — потому что", U), turn("что-то", LOUD)], sid)
+    judge("третий анонс не считается: вторая A — молчит, о пороге сказано",
+          SPEAK not in out and "‼ расщепи сессию САМ" in out)
+    out = zctx(run_db([row("Lane Dx → x — потому что"), row("Lane A → сам — потому что"),
+                       row("Lane B → сам — потому что")], [zturn("что-то", LOUDZ)], "t-db-third"))
+    judge("ZCode, база: третий анонс не считается: вторая A — молчит, о пороге сказано",
+          SPEAK not in out and "‼ расщепи сессию САМ" in out)
+    # Строки матрицы: делитель — `·` слитно с полосой, первый токен `Ops`, молчит
+    # (мутант «делитель только пробел» печатал `Ops·деплой`); регистр — сравнение
+    # точное, строчные `ops` печатаются (мутант «без регистра» молчал); звёзды —
+    # `**Ops**` без бэктиков, молчит (мутант «снят strip звёздочек» печатал).
+    matrix((("Ops·деплой", "Ops", False), ("ops", "ops", True), ("**Ops**", "Ops", False)), "40")
+    # Защёлка — только с печатью: мутант «защёлка до проверки полосы» ставил её и
+    # без печати, и позднейший второй анонс уже не печатался.
+    sid = "t-claim"; unhook(sid)
+    before = run([turn("Lane Dx → x — потому что", U)], sid)
+    latched = os.path.exists(os.path.join(SD, sid + ".lane2"))
+    after = run([turn("Lane Dx → x — потому что", U), turn("Lane B → сам — потому что", U)], sid)
+    judge("защёлка — только с печатью: вызов до второго анонса молчит и не защёлкивает, следующий печатает",
+          before == "" and not latched and want("B", ".claude/scripts/hand.sh") in after)
+    sid = "t-claim-z"
+    before = zctx(run_z([zturn("Lane Dx → x — потому что", UZ)], sid))
+    latched = os.path.exists(os.path.join(ZHOME, ".claude", "state", sid + ".lane2"))
+    after = zctx(run_z([zturn("Lane Dx → x — потому что", UZ), zturn("Lane B → сам — потому что", UZ)], sid))
+    judge("ZCode: защёлка — только с печатью: вызов до второго анонса молчит и не защёлкивает, следующий печатает",
+          before == "" and not latched and want("B", ".zcode/scripts/hand.sh") in after)
+    # Оба события в одном вызове: мутант «порог и вторая полоса не в одном
+    # вызове» оставлял только полосу; в стенде порог ходил лишь с «молчит».
+    sid = "t-both"; unhook(sid)
+    out = run([turn("Lane Dx → x — потому что", U), turn("Lane B → сам — потому что", LOUD)], sid)
+    judge("в одном вызове: вторая полоса B и порог 300k — печатаются оба",
+          want("B", ".claude/scripts/hand.sh") in out and "ctx: 400k ‼ расщепи сессию САМ" in out)
+    out = zctx(run_z([zturn("Lane Dx → x — потому что", UZ), zturn("Lane B → сам — потому что", LOUDZ)], "t-both-z"))
+    judge("ZCode: в одном вызове: вторая полоса B и порог 170k — печатаются оба",
+          want("B", ".zcode/scripts/hand.sh") in out and "ctx: 400k ‼ расщепи сессию САМ" in out)
+finally:
+    cleanup()
 print(f"\nитог: ✅ {good_n} ❌ {bad_n}")
 sys.exit(0 if ok else 1)
