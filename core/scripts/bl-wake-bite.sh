@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Стенд укуса bl-wake.py: будильник отложки docflow — форма вывода, контракт
-# ZCode, дисциплина кэша (DF-29).
+# ZCode, дисциплина кэша (DF-29), якоря match (DF-47).
 #
 #   bash core/scripts/bl-wake-bite.sh
 #   BLWAKE=/путь/к/копии bash core/scripts/bl-wake-bite.sh
@@ -25,7 +25,15 @@
 # Разбирать расхождения с числами, а не переписывать молча. Ожидание «копия без
 # JSON краснеет ровно одним» было вписано до замера и опровергнуто им.
 #
-# Красные у старого (10): 🟢 и ⚪ — по строке и вперёд, 📂 — ни одной построчно (всего 4 строки) · строка счёта одна: 79, разбивка по месяцам, диапазон дат, зовёт --overdue · контракт ZCode: под ZCODE_SESSION_ID — ровно один JSON, нагрузка байт-в-байт равна plain, 🟢 внутри · вне docflow-репо молчит и на контракте ZCode (даже не {}), а на кэше отдаёт JSON · пустой кэш: молчит в обоих контрактах, а непустой рядом говорит · пробы живые: 🟢 с находкой, ⚪ «нет cwd», 📂 — строкой счёта; тихая (exit 3) не звучит · кэш хранит список целиком, а хук на нём печатает строку счёта · живой кэш на контракте ZCode: один JSON с той же нагрузкой · копия без JSON-обёртки краснеет ровно тремя — контракт ZCode и две спайки на нём · копия, печатающая кэш целиком, краснеет ровно двумя — строка счёта 📂
+# Красные у старого (10): 🟢 и ⚪ — по строке и вперёд, 📂 — ни одной построчно (всего 4 строки) · строка счёта одна: 79, разбивка по месяцам, диапазон дат, зовёт --overdue · контракт ZCode: под ZCODE_SESSION_ID — ровно один JSON, нагрузка байт-в-байт равна plain, 🟢 внутри · вне docflow-репо молчит и на контракте ZCode (даже не {}), а на кэше отдаёт JSON · пустой кэш: молчит в обоих контрактах, а непустой рядом говорит · пробы живые: 🟢 с находкой, ⚪ «нет cwd», 📂 — строкой счёта; тихая (exit 3) не звучит · кэш хранит список целиком, а хук на нём печатает строку счёта · живой кэш на контракте ZCode: один JSON с той же нагрузкой · копия без JSON-обёртки краснеет ровно тремя — контракт ZCode и две спайки на нём · копия, печатающая кэш целиком, краснеет ровно двумя — строка счёта 📂#
+# 🔴 ЗАМЕРЫ ЯКОРЕЙ (29.11.2026, DF-47; 23 укуса). Отдельный прогон, шелл ztui:
+#
+#   bl-wake.py до правки (59ffef5)   . ✅ 21 ❌ 2   — оба укуса якорей, вывод «backlog: тихо»
+#   bl-wake.py после правки          . ✅ 23 ❌ 0   — подпроходы укуса якорей:
+#       копия без флага многострочности ✅ 0 ❌ 2 · заглушка на нём ✅ 0 ❌ 2
+#
+# До правки тот же стенд на файле 59ffef5 гнался через BLWAKE=: копия без флага
+# равнялась живому, и её строка была зелёной — красным был сам проход suite_anchors.
 set -u
 HERE="$(cd -P "$(dirname "$0")" && pwd)"      # физический core/scripts: ~/.claude/scripts — симлинк
 W="${BLWAKE:-$HERE/bl-wake.py}"
@@ -104,6 +112,41 @@ wait_exists() {  # wait_exists <файл> → 0, когда файл появи�
   return 1
 }
 
+live_init() {  # live_init <префикс задач> — docflow-репозиторий в $G на настоящем CLI
+  mkdir -p "$G"
+  git -C "$G" init -q
+  # 🔴 init и create — только внутри фикстуры: без cd они пишут в backlog/ и
+  # CLAUDE.md того чекаута, откуда пущен стенд (27.11.2026: четыре задачи DF-30–33
+  # очутились в ворктри, а config.yml и CLAUDE.md — правлены).
+  (cd "$G" && backlog init "Стенд" --defaults --integration-mode cli --agent-instructions claude --task-prefix "$1") \
+    >"$ROOT/init.log" 2>&1 || echo "  🔴 backlog init отказал: $(head -c 200 "$ROOT/init.log")"
+  # docflow: колонка Backlog — четвёртая (setup.md, шаг 3); init --defaults её не ставит
+  { grep -v '^statuses:' "$G/backlog/config.yml"; printf 'statuses: ["Backlog", "To Do", "In Progress", "Done"]\n'; } \
+    > "$G/backlog/config.new" && mv "$G/backlog/config.new" "$G/backlog/config.yml"
+}
+mkt() {  # mkt <заголовок> <шапка-блока> <тело-пробы> <due> — задача Backlog с блоком when в $G
+  (cd "$G" && backlog task create "$1" -s Backlog --plain \
+    -d '```when'$'\n'"$2"$'\n'"---"$'\n'"$3"$'\n```'$'\n'"почему не сейчас" ${4:+--due-date "$4"}) \
+    >"$ROOT/create.log" 2>&1 || echo "  🔴 backlog task create «$1» отказал: $(head -c 200 "$ROOT/create.log")"
+}
+suite_anchors() {  # укус DF-47: якоря ^ и $ в match держатся за строку вывода
+  # Таблица psql по умолчанию — четыре строки (prod_sql.sh в gmb_v2 зовёт psql
+  # без -t), сводка pytest -q — две: до флага многострочности ни одна не совпадала
+  # никогда. Число и строки сводки собраны из частей: искомого нет ни в фикстуре,
+  # ни в пути. Нуль рядом — парный отрицательный контроль.
+  local a
+  echo "=== якоря в match держатся за строку вывода: таблица psql и сводка pytest ==="
+  G="$ROOT/anchors"; live_init FA
+  mkt "Таблица с числом" 'match: ^\s*[1-9]' "printf ' count\n-------\n     %d\n(1 row)\n' 3" ""
+  mkt "Таблица с нулём" 'match: ^\s*[1-9]' "printf ' count\n-------\n     %d\n(1 row)\n' 0" ""
+  mkt "Сводка pytest" 'match: ^2 passed' "printf '..   [100%%]\n%s passed, 1 deselected\n' 2" ""
+  run "$G" --now
+  { [ "$rc" = 0 ] && printf '%s\n' "$out" | grep -qE '^🟢 созрело [A-Z]+-[0-9]+ · Таблица с числом · +3$' \
+    && [ "$(printf '%s\n' "$out" | grep -c 'Таблица с нулём')" = 0 ]; }
+  is "таблица psql из четырёх строк: число — созрело с находкой-строкой, ноль — тихо" $?
+  { [ "$rc" = 0 ] && printf '%s\n' "$out" | grep -qE '^🟢 созрело [A-Z]+-[0-9]+ · Сводка pytest · 2 passed, 1 deselected$'; }
+  is "сводка pytest в две строки: ^ держится за вторую строку, не за весь вывод" $?
+}
 suite() {  # suite fast|slow — укусы на файле $W; медленные (фон и живой backlog) — только slow
   local F C N NG E G i m d
   hit=0; json_ok=1                     # подпроход наследует счёт основного прохода — сброс
@@ -201,21 +244,7 @@ suite() {  # suite fast|slow — укусы на файле $W; медленны
 
   echo "=== живой backlog: пробы → кэш → форма ==="
 
-  G="$ROOT/live"; mkdir -p "$G"
-  git -C "$G" init -q
-  # 🔴 init и create — только внутри фикстуры: без cd они пишут в backlog/ и
-  # CLAUDE.md того чекаута, откуда пущен стенд (27.11.2026: четыре задачи DF-30–33
-  # очутились в ворктри, а config.yml и CLAUDE.md — правлены).
-  (cd "$G" && backlog init "Стенд" --defaults --integration-mode cli --agent-instructions claude --task-prefix FX) \
-    >"$ROOT/init.log" 2>&1 || echo "  🔴 backlog init отказал: $(head -c 200 "$ROOT/init.log")"
-  # docflow: колонка Backlog — четвёртая (setup.md, шаг 3); init --defaults её не ставит
-  { grep -v '^statuses:' "$G/backlog/config.yml"; printf 'statuses: ["Backlog", "To Do", "In Progress", "Done"]\n'; } \
-    > "$G/backlog/config.new" && mv "$G/backlog/config.new" "$G/backlog/config.yml"
-  mkt() {  # mkt <заголовок> <шапка-блока> <тело-пробы> <due>
-    (cd "$G" && backlog task create "$1" -s Backlog --plain \
-      -d '```when'$'\n'"$2"$'\n'"---"$'\n'"$3"$'\n```'$'\n'"почему не сейчас" ${4:+--due-date "$4"}) \
-      >"$ROOT/create.log" 2>&1 || echo "  🔴 backlog task create «$1» отказал: $(head -c 200 "$ROOT/create.log")"
-  }
+  G="$ROOT/live"; live_init FX
   mkt "Зрелая проба" "match: маяк-живой-рок" "echo маяк-живой-рок; exit 0" ""
   mkt "Тихая проба" "" "exit 3" ""
   mkt "Недостижимая" "cwd: /no/such/dir-bite" "echo маяк-живой-рок" ""
@@ -253,6 +282,7 @@ suite fast; NF=$((pass + fail))
 is "🔴 испытываемый файл — рядом со стендом (или назван BLWAKE=), и он же принёс 🟢 из кэша" $?
 
 suite slow
+suite_anchors
 
 echo "=== стенд умеет краснеть: нарочно сломанные копии ==="
 
@@ -275,6 +305,16 @@ is "копия, печатающая кэш целиком, краснеет р�
 sub="$(W="$ROOT/stub.py" suite fast)"
 { [ "$(subcount ❌)" = "$NF" ] && [ "$(subcount ✅)" = 0 ]; }
 is "заглушка (пустой файл, exit 0) даёт ✅ 0 ❌ $NF — ни один укус не стоит на одном отрицании" $?
+# 🔴 Копия без флага многострочности — bl-wake.py до 29.11.2026. Якорь sed не
+# найден (флаг уже снят или пишется иначе) — копия равна живому, укус якорей в
+# подпроходе остаётся красным и эта строка краснеет сама.
+sed 's/re\.compile(pat, re\.M)/re.compile(pat)/' "$W" > "$ROOT/no-multiline.py"
+sub="$(W="$ROOT/no-multiline.py" suite_anchors)"
+{ [ "$(subcount ❌)" = 2 ] && [ "$(subcount ✅)" = 0 ] && printf '%s\n' "$sub" | grep -q '❌ таблица psql'; }
+is "копия без флага многострочности краснеет ровно двумя — оба укуса якорей" $?
+sub="$(W="$ROOT/stub.py" suite_anchors)"
+{ [ "$(subcount ❌)" = 2 ] && [ "$(subcount ✅)" = 0 ]; }
+is "заглушка на укусе якорей даёт ✅ 0 ❌ 2" $?
 
 echo
 echo "итог: ✅ $pass   ❌ $fail"

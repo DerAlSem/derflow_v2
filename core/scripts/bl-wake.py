@@ -7,12 +7,15 @@
     ```when
     host: mprz            # local по умолчанию; иначе ssh-хост
     cwd: /home/deralsem   # по умолчанию корень репозитория (для local)
-    match: pay_for_event  # необязательно: регэксп по выводу пробы
+    match: pay_for_event  # необязательно: регэксп по выводу, ^ и $ держатся за строку
     ---
     journalctl -u bot-gmp --since today
     ```
 
 Созрело — проба вышла с 0 (и вывод совпал с match, если он задан).
+Якоря `^` и `$` в match держатся за строку вывода, а не за весь вывод:
+шаблон компилируется с флагом многострочности (с 29.11.2026, DF-47), и
+таблица psql, сводка pytest читаются так же, как число одной строкой.
 Срок пересмотра — поле Due Date задачи: наступил → строка в выводе, даже
 без пробы. Молчит, когда сказать нечего: на старте сессии каждая строка
 должна что-то значить, иначе вывод перестанут читать.
@@ -116,14 +119,20 @@ def probe(f, root):
     if p.returncode != 0:
         return "quiet", ""
     pat = f.get("match")
-    try:
-        if pat and not re.search(pat, p.stdout):
-            return "quiet", ""
-    except re.error as e:
-        return "unreachable", f"плохой match: {e}"
-    hit = ""
+    rx = None
     if pat:
-        hit = next((l for l in p.stdout.splitlines() if re.search(pat, l)), "")
+        try:
+            # одна точка компиляции: решающая проверка и выборка строки — один
+            # шаблон. Многострочность: якоря ^ и $ держатся за строку вывода
+            # (таблица psql, сводка pytest), а не за весь вывод
+            rx = re.compile(pat, re.M)
+        except re.error as e:
+            return "unreachable", f"плохой match: {e}"
+        if not rx.search(p.stdout):
+            return "quiet", ""
+    hit = ""
+    if rx:
+        hit = next((l for l in p.stdout.splitlines() if rx.search(l)), "")
     return "ripe", hit[:120]
 
 
