@@ -827,7 +827,11 @@ def probe_one(row):
     if p.returncode != 0:
         return "unreachable", p.returncode, f"проба вышла кодом {p.returncode}"
     try:
-        rx = re.compile(row.fields["ripe_match"].value)
+        # Многострочность (DF-54): якоря ^ и $ держатся за строку вывода (таблица
+        # psql, сводка pytest), а не за весь вывод — тот же смысл, что у match
+        # блока when в bl-wake.py и у переноса bl-migrate.py. Якорь на весь
+        # вывод пишут как \A и \Z: они от флага не зависят.
+        rx = re.compile(row.fields["ripe_match"].value, re.M)
     except re.error as e:
         # Громкая сторона: непонятая регулярка — это «не смогли спросить», а не
         # «событие не наступило». Проглотить её тихо значит соврать в тишину.
@@ -1816,6 +1820,7 @@ entry: {entry}
   probe: |               ОДНА команда, без && и ; ; либо строкой `probe: none`
     …
   ripe_match: "…"        регулярка по stdout пробы; none при probe: none
+                         якоря ^ и $ держатся за строку вывода; на весь вывод — \\A и \\Z
   ripe_when: "…"         ТО САМОЕ решение прозой, а не его окрестность
   sample: "…"            наблюдение, где проба показала ОБА исхода; либо pending;
                          none при probe: none — образец пробы без пробы это обещание
