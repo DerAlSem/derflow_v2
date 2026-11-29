@@ -209,8 +209,8 @@ def main():
             os.path.expanduser("~/.claude/state")
         path = statefile(state_dir, session)
         doc = remembered(path)
-        roots = doc["roots"] if doc.get("v") == VERSION and \
-            isinstance(doc["roots"], dict) else {}
+        roots = doc.get("roots") if doc.get("v") == VERSION and \
+            isinstance(doc.get("roots"), dict) else {}
         said = roots.get(root, [])
         whole = isinstance(said, list) and all(
             isinstance(t, str) and FULL.fullmatch(t) for t in said)

@@ -815,6 +815,35 @@ try:
     results[-1] = (44, results[-1][1], results[-1][2] or (
         None if got == (sorted([o1, o2, o3]), sorted([o4, o5, o6]))
         else f"в файле {got!r}"))
+    # файл с версией, но битый выше корней — без "roots" либо "roots" не
+    # словарь: читается как пустой, иначе KeyError либо AttributeError глушат
+    # сессию на каждом ходе, и файл не заменяется
+    NOB = repo("nob")
+    b1 = side(NOB, "b1")
+    put(NOB, "backlog/b.md", f"`{b1[:7]}`\n")
+    put(STATE, "s44n.sha.json", json.dumps({"v": 2}))
+    silent(44, "файл с версией, но без перечней — читается как пустой, молчит",
+           NOB, "s44n")
+    got = state_doc("s44n")
+    results[-1] = (44, results[-1][1], results[-1][2] or (
+        None if got == {"v": 2, "roots": {NOB: [b1]}} else f"в файле {got!r}"))
+    b2 = side(NOB, "b2")
+    put(NOB, "backlog/b2.md", f"`{b2[:7]}`\n")
+    prints(44, "после файла без перечней событие печатается", NOB, "s44n",
+           [(b2, "backlog/b2.md")], forbid=(b1,))
+    LST = repo("lst")
+    l1 = side(LST, "l1")
+    put(LST, "backlog/l.md", f"`{l1[:7]}`\n")
+    put(STATE, "s44l.sha.json", json.dumps({"v": 2, "roots": [LST]}))
+    silent(44, "перечни не словарь — читается как пустой, молчит", LST, "s44l")
+    got = state_doc("s44l")
+    results[-1] = (44, results[-1][1], results[-1][2] or (
+        None if got == {"v": 2, "roots": {LST: [l1]}} else f"в файле {got!r}"))
+    l2 = side(LST, "l2")
+    put(LST, "backlog/l2.md", f"`{l2[:7]}`\n")
+    prints(44, "после перечней не словарём событие печатается", LST, "s44l",
+           [(l2, "backlog/l2.md")], forbid=(l1,))
+
 finally:
     after = len(sha_files(LIVE))     # до уборки: LIVE лежит в TMP
     shutil.rmtree(TMP, ignore_errors=True)
