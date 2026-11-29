@@ -217,6 +217,14 @@ def put(repo, rel, text):
         f.write(text)
 
 
+def stub(folder, verb):
+    """Каталог с заглушкой git на PATH: команда verb выходит 128, остальное —
+    настоящему git (№37, №40, №45)."""
+    put(folder, "git", '#!/bin/sh\ncase " $* " in *" ' + verb + ' "*) exit 128 ;; esac\n'
+                      f'exec "{shutil.which("git")}" "$@"\n')
+    os.chmod(os.path.join(folder, "git"), 0o755)
+
+
 def unsorted_pair(repo, names, text, sub=None):
     """Для №33: раскладывает text по backlog/<имя> (файлам; при sub — каталогам
     с файлом sub), имена — от последнего по сортировке к первому, и
@@ -245,11 +253,12 @@ def repo(name, branch="main", backlog=True):
     return r
 
 
-def side(repo, name="side"):
-    """Коммит на боковой ветке; возвращает (sha, ветка)."""
+def side(repo, name="side", base="main"):
+    """Коммит на боковой ветке; возвращает (sha, ветка). base — ветка, на которую
+    вернуться: ствол репозитория (у части фикстур DF-49 — master) либо HEAD."""
     g(repo, "checkout", "-q", "-b", name)
     sha = commit(repo, "боковой")
-    g(repo, "checkout", "-q", "main")
+    g(repo, "checkout", "-q", base)
     return sha
 
 
@@ -512,7 +521,11 @@ try:
     NM = repo("nomain", branch="master")
     nm = commit(NM, "master")
     put(NM, "backlog/m.md", f"`{nm[:7]}`\n")
-    silent(22, "репозиторий без ветки main пусто", NM, "s22")
+    silent(22, "ствол master без origin: имя из ствола молчит", NM, "s22")
+    nm2 = side(NM, "nm2", base="master")
+    put(NM, "backlog/m2.md", f"`{nm2[:7]}`\n")
+    prints(22, "ствол master без origin: имя вне ствола печатается", NM, "s22",
+           [(nm2, "backlog/m2.md")], forbid=(nm[:7],))
     SUB = os.path.join(E, "sub", "deep")
     os.makedirs(SUB)
     silent(23, "cwd в подкаталоге — первый обход молчит", SUB, "s23")
@@ -639,17 +652,18 @@ try:
     silent(36, "имя из базлайна, пропавшее и вернувшееся, молчит", V, "s36")
 
     # --- №37: отказ git на первом обходе ---------------------------------------
-    # refs/heads/main снята: rev-parse корень ещё отдаёт, rev-list отказывает
+    # Заглушка git на PATH отказывает на rev-list: корень rev-parse ещё отдаёт.
+    # Снятая refs/heads/main — больше не отказ, а «ствола нет» (DF-49, №45).
     R = repo("r")
-    rm = g(R, "rev-parse", "HEAD")
     r1 = side(R, "r1")
     put(R, "backlog/r.md", f"`{r1[:7]}`\n")
-    g(R, "update-ref", "-d", "refs/heads/main")
-    silent(37, "git отказал на первом обходе — пусто", R, "s37")
+    B37 = os.path.join(TMP, "bin37")
+    stub(B37, "rev-list")
+    silent(37, "git отказал на первом обходе — пусто", R, "s37",
+           path=B37 + os.pathsep + os.environ.get("PATH", "/usr/bin:/bin"))
     got = state_list("s37", R)
     results[-1] = (37, results[-1][1], results[-1][2] or (
         None if got is None else f"отказ поставил отметку {got!r}"))
-    g(R, "update-ref", "refs/heads/main", rm)
     silent(37, "следом успешный обход — первый, молчит", R, "s37")
     got = state_list("s37", R)
     results[-1] = (37, results[-1][1], results[-1][2] or (
@@ -711,9 +725,7 @@ try:
     # --- №40: отказ одного cat-file на первом обходе -----------------------------
     # Заглушка git на PATH: cat-file выходит 128, остальное — настоящему git.
     BIN = os.path.join(TMP, "bin")
-    put(BIN, "git", '#!/bin/sh\ncase " $* " in *" cat-file "*) exit 128 ;; esac\n'
-                  f'exec "{shutil.which("git")}" "$@"\n')
-    os.chmod(os.path.join(BIN, "git"), 0o755)
+    stub(BIN, "cat-file")
     BINP = BIN + os.pathsep + os.environ.get("PATH", "/usr/bin:/bin")
     W = repo("w40")
     w1 = side(W, "w1")
@@ -898,6 +910,132 @@ try:
     put(LST, "backlog/l2.md", f"`{l2[:7]}`\n")
     prints(44, "после перечней не словарём событие печатается", LST, "s44l",
            [(l2, "backlog/l2.md")], forbid=(l1,))
+
+    # --- №45: ствол — обе истории, локальная и origin (DF-49) -------------------
+    # До DF-49 историей служила одна локальная refs/heads/main: репозиторий со
+    # стволом master молчал целиком, имя, влитое в origin/main при отстающей
+    # локальной, звалось вне истории. Имя ствола — по origin/HEAD; нет его —
+    # первое из main, master, у которого есть локальная ветка либо origin/<имя>
+    # (решение владельца 29.11.2026). Клоны настоящие: git clone ставит
+    # origin/HEAD на ветку источника; источники — фикстуры выше.
+    SRC = repo("src", branch="master")
+    s0 = g(SRC, "rev-parse", "HEAD")
+    MA = os.path.join(TMP, "ma")
+    git("clone", "-q", SRC, MA)
+    assert g(MA, "symbolic-ref", "refs/remotes/origin/HEAD") == "refs/remotes/origin/master"
+    ma1 = side(MA, "ma1", base="master")
+    put(MA, "backlog/ma.md", f"ствол `{s0[:7]}`\n")
+    silent(45, "ствол master по origin/HEAD: имя из ствола молчит", MA, "s45")
+    got = state_list("s45", MA)
+    results[-1] = (45, results[-1][1], results[-1][2] or (
+        None if got == [] else f"в файле {got!r}"))
+    put(MA, "backlog/ma1.md", f"`{ma1[:7]}`\n")
+    prints(45, "ствол master по origin/HEAD: имя вне ствола печатается со своим стволом",
+           MA, "s45", [(ma1, "backlog/ma1.md")], forbid=("вне истории main",))
+    # origin ушёл вперёд, локальная отстаёт (mprz, gmb_v2): fetch без слияния
+    adv1 = commit(SRC, "на origin")
+    g(MA, "fetch", "-q", "origin")
+    assert g(MA, "rev-parse", "refs/remotes/origin/master") == adv1
+    put(MA, "backlog/origin.md", f"`{adv1[:7]}`\n")
+    silent(45, "локальная ветка ствола отстаёт от origin: имя из origin молчит", MA, "s45")
+    # влито локально, не запушено (romantsova.store): в истории по локальной
+    ma2 = side(MA, "ma2", base="master")
+    g(MA, "merge", "-q", "--ff-only", "ma2")
+    put(MA, "backlog/ma2.md", f"`{ma2[:7]}`\n")
+    silent(45, "имя, влитое в ствол локально и не запушенное, молчит", MA, "s45")
+    got = state_list("s45", MA)
+    results[-1] = (45, results[-1][1], results[-1][2] or (
+        None if got == [ma1] else f"в файле {got!r}"))
+    # локальной ветки ствола нет, origin/<ствол> жива: отсутствие ветки — не отказ.
+    # Сессия новая: влитый локально ma2 с удалением ветки стал вне истории — событие
+    adv2 = commit(SRC, "на origin ещё")
+    g(MA, "fetch", "-q", "origin")
+    g(MA, "checkout", "-q", "--detach")
+    g(MA, "branch", "-q", "-D", "master")
+    put(MA, "backlog/origin2.md", f"`{adv2[:7]}`\n")
+    hook(MA, "s45l")                             # базлайн: ma1 и ma2 вне истории, молча
+    got = state_list("s45l", MA)
+    kinds["молчит"] += 1
+    results.append((45, "локальной ветки ствола нет: влитый локально уходит в базлайн молча",
+                    None if got == [ma1, ma2] else f"в файле {got!r}"))
+    silent(45, "локальной ветки ствола нет: имя из origin молчит", MA, "s45l")
+    ma4 = side(MA, "ma4", base="HEAD")
+    put(MA, "backlog/ma4.md", f"`{ma4[:7]}`\n")
+    prints(45, "локальной ветки ствола нет: событие печатается", MA, "s45l",
+           [(ma4, "backlog/ma4.md")])
+    # remote назван не origin (sms-gate: deploy, deploy-remote, github):
+    # origin/HEAD нет, ствол локальный; имя из github/master зовётся вне истории
+    adv3 = commit(SRC, "на origin третье")
+    g(MA, "fetch", "-q", "origin")               # ещё до переименования
+    g(MA, "remote", "rename", "origin", "github")
+    g(MA, "checkout", "-q", "-b", "master", s0)  # ствол локальный — только корень
+    put(MA, "backlog/gh.md", "заметка\n")
+    hook(MA, "s45o")                             # базлайн: ствол стал локальным
+    off6 = sorted([ma1, ma2, ma4, adv1, adv2])
+    got = state_list("s45o", MA)
+    kinds["молчит"] += 1
+    results.append((45, "remote назван не origin: базлайн — имена из бывшего origin вне локального ствола",
+                    None if got == off6 else f"в файле {got!r}"))
+    s0b = commit(MA, "на локальном стволе")
+    put(MA, "backlog/gh.md", f"ствол `{s0b[:7]}`\n")
+    silent(45, "remote назван не origin: имя из локального ствола молчит", MA, "s45o")
+    put(MA, "backlog/gh.md", f"`{adv3[:7]}`\n")
+    prints(45, "remote назван не origin: имя вне локального ствола печатается", MA, "s45o",
+           [(adv3, "backlog/gh.md")])
+    # origin есть, origin/HEAD не задан (git remote add вместо clone): ствол —
+    # первое из main, master; обе ветки есть — main
+    # ствол main, локальная отстаёт (mprz, gmb_v2): до DF-49 имя из origin/main
+    # звалось вне истории — ложная тревога
+    NH = os.path.join(TMP, "nh")
+    git("clone", "-q", A, NH)
+    adv4 = commit(A, "на origin у a")
+    g(NH, "fetch", "-q", "origin")
+    put(NH, "backlog/nh.md", f"`{adv4[:7]}`\n")
+    silent(45, "ствол main по origin/HEAD, локальная отстаёт: имя из origin/main молчит",
+           NH, "s45m")
+    got = state_list("s45m", NH)
+    results[-1] = (45, results[-1][1], results[-1][2] or (
+        None if got == [] else f"в файле {got!r}"))
+    # origin есть, origin/HEAD не задан (git remote add вместо clone): ствол —
+    # первое из main, master; обе ветки есть — main
+    git("-C", NH, "symbolic-ref", "--delete", "refs/remotes/origin/HEAD")
+    assert git("-C", NH, "symbolic-ref", "-q", "refs/remotes/origin/HEAD").returncode != 0
+    nh0 = g(NH, "rev-parse", "refs/heads/main")
+    put(NH, "backlog/nh.md", f"ствол `{nh0[:7]}`\n")
+    silent(45, "origin/HEAD не задан: ствол main, имя из него молчит", NH, "s45h")
+    nh1 = side(NH, "master", base="main")
+    put(NH, "backlog/nh1.md", f"`{nh1[:7]}`\n")
+    prints(45, "origin/HEAD не задан, обе ветки есть: ствол main — имя из master зовётся",
+           NH, "s45h", [(nh1, "backlog/nh1.md")], forbid=("вне истории master",))
+    # ствола нет вовсе: ни main, ни master, ни origin/HEAD — проход не считается
+    NT = repo("nt", branch="develop")
+    nt1 = commit(NT, "develop")
+    put(NT, "backlog/nt.md", f"`{nt1[:7]}`\n")
+    silent(45, "ствола нет вовсе — пусто", NT, "s45n")
+    got = state_list("s45n", NT)
+    results[-1] = (45, results[-1][1], results[-1][2] or (
+        None if got is None else f"проход поставил отметку {got!r}"))
+    # файл и каталог `master` в корне: короткое имя git считает неоднозначным
+    GM = repo("gm", branch="master")
+    gm1 = side(GM, "gm1", base="master")
+    gm2 = side(GM, "gm2", base="master")
+    put(GM, "backlog/gm.md", "заметка\n")
+    hook(GM, "s45g")                              # базлайн
+    put(GM, "backlog/gm.md", f"`{gm1[:7]}`\n")
+    put(GM, "master", "не ветка\n")
+    prints(45, "файл master в корне не глушит хука", GM, "s45g", [(gm1, "backlog/gm.md")])
+    os.unlink(os.path.join(GM, "master"))
+    os.makedirs(os.path.join(GM, "master"))
+    put(GM, "backlog/gm.md", f"`{gm1[:7]}`, `{gm2[:7]}`\n")
+    prints(45, "каталог master в корне не глушит хука", GM, "s45g", [(gm2, "backlog/gm.md")])
+    # отказ for-each-ref: история не прочитана — проход не считается
+    B45 = os.path.join(TMP, "bin45")
+    stub(B45, "for-each-ref")
+    silent(45, "for-each-ref отказал — проход не считается", GM, "s45r",
+           path=B45 + os.pathsep + os.environ.get("PATH", "/usr/bin:/bin"))
+    got = state_list("s45r", GM)
+    results[-1] = (45, results[-1][1], results[-1][2] or (
+        None if got is None else f"отказ поставил отметку {got!r}"))
 
 finally:
     after = len(sha_files(LIVE))     # до уборки: LIVE лежит в TMP

@@ -14,9 +14,12 @@
 Предикат. Токен — `[0-9a-f]{7,40}` вне буквенно-цифровых соседей, в нём есть
 цифра и буква a–f (даты и слова из a–f отсеиваются). `git cat-file
 --batch-check` по строкам `<токен>^{commit}` размалывает токен в полный SHA;
-размолотое и только коммит — ответ вида `<40 hex> commit`. Имя вне main —
-полный SHA не лежит в `git rev-list refs/heads/main` (полный ref: файл или
-каталог `main` в корне хук не глушит). Всё, что не коммит этого репозитория,
+размолотое и только коммит — ответ вида `<40 hex> commit`. Имя вне ствола —
+полный SHA не лежит в истории ствола, `git rev-list` по двум полным ref:
+локальная ветка ствола и `origin/<ствол>`, какая есть. Имя ствола — ветка, на
+которую смотрит `origin/HEAD`; нет его — локальная `main`, нет её — `master`
+(решение владельца 29.11.2026). Полный ref: файл или каталог с именем ствола в
+корне хук не глушит. Всё, что не коммит этого репозитория,
 молчит: блобы, отпечатки sha256, имена бакетов, id сессий, коммиты форков в
 других репозиториях. Имя — коммит, а не запись (DF-51): короткая и полная
 запись одного коммита сходятся в полный SHA, тег печатается именем коммита,
@@ -51,12 +54,14 @@ main, уходит в перечень без печати. Отметка ст�
 напечатались бы как новые.
 
 Слепые пятна. Токены короче семи знаков; усечённая запись «b459ae30…72ae»;
-коммиты чужих репозиториев; hex в верхнем регистре; репозиторий без ветки
-`main` (молчит целиком); постоянно нечитаемый файл в `backlog/` — проход не
-считается, и сессия по такому дереву молчит всегда; среды без записи хука.
-Истина здесь — ЛОКАЛЬНАЯ `refs/heads/main`: отстаёт от `origin/main` либо
-стволом служит другая ветка — и влитые имена зовутся вне истории. Смена
-поведения — не правка (DF-41, пункт 11 плана).
+коммиты чужих репозиториев; hex в верхнем регистре; репозиторий без ствола —
+нет ни `main`, ни `master`, нет и `origin/HEAD` (молчит целиком); постоянно
+нечитаемый файл в `backlog/` — проход не считается, и сессия по такому дереву
+молчит всегда; среды без записи хука. История ствола — локальная ветка и
+`origin/<ствол>`: имя, не дошедшее ни до одной (запушено в иной remote либо
+живёт только на другой машине), зовётся вне истории; remote, названный не
+`origin`, за ствол не читается — ствол локальный (так у sms-gate: deploy,
+deploy-remote, github). Смена поведения — не правка (DF-41, пункт 11 плана).
 
 Скорость (29.11.2026, 10:34 МСК; медиана из 5; DF-51). При чужой нагрузке
 (load 4,5–5,2, тихой машины в сессии не было): новый хук — живой корень (243
@@ -82,6 +87,10 @@ TOKEN = re.compile(r"(?<![0-9A-Za-z])([0-9a-f]{7,40})(?![0-9A-Za-z])")
 FULL = re.compile(r"[0-9a-f]{40}")
 VERSION = 2              # формат файла состояния; файл без него — прежний
 GIT_TIMEOUT = 2          # с; хуку дано 5
+TRUNKS = ("main", "master")   # имена ствола без origin/HEAD: первое, у которого есть
+                              # локальная ветка либо origin/<имя>
+ORIGIN = "refs/remotes/origin/"
+REF_ROWS = "--format=%(refname) %(symref)"
 
 
 def emit(lines):
@@ -141,13 +150,44 @@ def corpus(root):
     return cites
 
 
+def trunk(root):
+    """(имя ствола, [полные ref истории]) либо None. Имя — ветка, на которую
+    смотрит `origin/HEAD`; нет его — remote не назван `origin` либо HEAD на нём
+    не задан — первое из TRUNKS, у которого есть локальная ветка либо
+    `origin/<имя>` (решение владельца 29.11.2026). История — обе, какая есть:
+    отсутствие одной из веток — не отказ git. None — ствола нет вовсе либо git
+    отказал, и проход не считается."""
+    pats = [ORIGIN + "HEAD"]
+    for n in TRUNKS:
+        pats += ["refs/heads/" + n, ORIGIN + n]
+    rows = git(root, "for-each-ref", REF_ROWS, *pats)
+    if rows is None:
+        return None
+    have = dict(line.partition(" ")[::2] for line in rows.splitlines())
+    head = have.get(ORIGIN + "HEAD", "").strip()
+    named = head[len(ORIGIN):]
+    name = named if head.startswith(ORIGIN) and "/" not in named else \
+        next((n for n in TRUNKS if "refs/heads/" + n in have or ORIGIN + n in have), "")
+    refs = [r for r in ("refs/heads/" + name, ORIGIN + name) if r in have]
+    if name and name not in TRUNKS:    # ствол назван иначе: в первом вызове его не было
+        rows = git(root, "for-each-ref", REF_ROWS, "refs/heads/" + name, ORIGIN + name)
+        if rows is None:
+            return None
+        refs = [line.partition(" ")[0] for line in rows.splitlines()]
+    return name, refs
+
+
 def off_main(root, cites):
-    """{полный SHA: файл} для коммитов этого репозитория вне `rev-list
-    refs/heads/main` — имя коммит, а не запись: короткая и полная запись одного
+    """({полный SHA: файл}, имя ствола) для коммитов этого репозитория вне
+    истории ствола — имя коммит, а не запись: короткая и полная запись одного
     коммита сходятся в один ключ, файл — первый по порядку обхода среди файлов
-    обеих записей. None — git отказал, и проход не считается: пустой перечень
-    обязан отличаться от нечитаемого."""
-    names = git(root, "rev-list", "refs/heads/main")
+    обеих записей. None — git отказал либо ствола нет, и проход не считается:
+    пустой перечень обязан отличаться от нечитаемого."""
+    named = trunk(root)
+    if not named or not named[1]:
+        return None
+    trunk_name, refs = named
+    names = git(root, "rev-list", *refs)
     if not names:
         return None
     in_main = set(names.split())
@@ -163,7 +203,7 @@ def off_main(root, cites):
                 and parts[0] not in in_main:
             off[parts[0]] = min(off.get(parts[0], cites[tok][0]), cites[tok][0],
                                 key=walk_key)
-    return off
+    return off, trunk_name
 
 
 def statefile(state_dir, session):
@@ -210,9 +250,10 @@ def main():
         root = root.strip()
         if not session:
             return 0                  # нет памяти о первом обходе — нет и события
-        off = off_main(root, corpus(root))
-        if off is None:
-            return 0                  # git отказал: проход не считается
+        named = off_main(root, corpus(root))
+        if named is None:
+            return 0                  # git отказал либо ствола нет: проход не считается
+        off, name = named
         state_dir = os.environ.get("SHA_WATCH_STATE_DIR") or \
             os.path.expanduser("~/.claude/state")
         path = statefile(state_dir, session)
@@ -231,7 +272,7 @@ def main():
             if not remember(path, {"v": VERSION, "roots": roots}):
                 return 0                      # не записалось — событие не подано
             if new:
-                emit(f"⌗ {t} вне истории main — {f}"
+                emit(f"⌗ {t} вне истории {name} — {f}"
                      for t, f in sorted(new.items(), key=lambda kv: (kv[1], kv[0])))
         return 0
     except Exception:
