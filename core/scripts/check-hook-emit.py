@@ -175,8 +175,9 @@ try:
     both_ways("git-line: не git — молчит в обоих",
               os.path.join(HOOKS, "git-line.py"), {"cwd": tmp}, allow_empty=True)
 
-    # --- sha-watch: имя коммита вне main и все имена в main (28.11.2026, DF-41;
-    # первый обход молчит и пишет базлайн, печать — у второго события: DF-48)
+    # --- sha-watch: имя коммита вне истории ствола и все имена в истории ствола
+    # (28.11.2026, DF-41; первый обход молчит и пишет базлайн, печать — у второго
+    # события: DF-48)
     S = os.path.join(tmp, "sha")
     os.makedirs(os.path.join(S, "backlog"))
     SDIR = os.path.join(tmp, "sha-state")
@@ -211,7 +212,7 @@ try:
             {"SHA_WATCH_STATE_DIR": SDIR}, cwd=S)
     off_main2 = side_name("side2", "side")   # поверх side: обе ветки вливаются ff
     open(os.path.join(S, "backlog", "side2.md"), "w").write(f"ветка `{off_main2}`\n")
-    both_ways("sha-watch: имя вне main появилось — JSON равен plain",
+    both_ways("sha-watch: имя вне истории ствола появилось — JSON равен plain",
               os.path.join(HOOKS, "sha-watch.py"),
               {"cwd": S, "session_id": "t-emit-sha"}, {"SHA_WATCH_STATE_DIR": SDIR},
               cwd=S, absent=off_main)
@@ -221,7 +222,7 @@ try:
         run(os.path.join(HOOKS, "sha-watch.py"), {"cwd": S, "session_id": sid},
             {"SHA_WATCH_STATE_DIR": SDIR}, cwd=S)
     open(os.path.join(S, "backlog", "a.md"), "w").write(f"в main `{on_main}`\n")
-    both_ways("sha-watch: все имена в main — молчит в обоих",
+    both_ways("sha-watch: все имена в истории ствола — молчит в обоих",
               os.path.join(HOOKS, "sha-watch.py"),
               {"cwd": S, "session_id": "t-emit-sha2"}, {"SHA_WATCH_STATE_DIR": SDIR},
               cwd=S, allow_empty=True, absent="вне истории main")
