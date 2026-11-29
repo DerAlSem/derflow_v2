@@ -72,6 +72,7 @@ import sys
 
 TOKEN = re.compile(r"(?<![0-9A-Za-z])([0-9a-f]{7,40})(?![0-9A-Za-z])")
 FULL = re.compile(r"[0-9a-f]{40}")
+VERSION = 2              # формат файла состояния; файл без него — прежний
 GIT_TIMEOUT = 2          # с; хуку дано 5
 
 
@@ -92,23 +93,34 @@ def git(root, *args, stdin=None):
     return p.stdout if p.returncode == 0 else None
 
 
+def _unreadable(err):
+    """Ошибка os.walk: каталог `backlog/` не читается — вверх, проход не
+    считается: перечень без его файлов — тот же дефект, что и без файла."""
+    raise err
+
+
+def walk_key(rel):
+    """Ключ порядка обхода: файлы каталога раньше его подкаталогов, внутри
+    уровня — по пути. Строкой пути не выйдет: `backlog/z.md` больше
+    `backlog/a/x.md`, а обход приходит к ней раньше."""
+    head, _, tail = rel.rpartition("/")
+    return head.count("/"), head.split("/") if head else [], tail
+
+
 def corpus(root):
     """{токен: (первый по порядку обхода файл относительно корня, число цитат)}
     из рабочего дерева. Обход сортированный — имя одного токена в двух файлах
     не зависит от порядка файловой системы."""
     base = os.path.join(root, "backlog")
     cites = {}
-    for dirpath, dirnames, filenames in os.walk(base):
+    for dirpath, dirnames, filenames in os.walk(base, onerror=_unreadable):
         dirnames.sort()
         for fn in sorted(filenames):
             if not fn.endswith(".md"):
                 continue
             path = os.path.join(dirpath, fn)
-            try:
-                with open(path, encoding="utf-8", errors="replace") as f:
-                    text = f.read()
-            except OSError:
-                continue
+            with open(path, encoding="utf-8", errors="replace") as f:
+                text = f.read()
             rel = os.path.relpath(path, root).replace(os.sep, "/")
             for m in TOKEN.finditer(text):
                 tok = m.group(1)
@@ -137,7 +149,8 @@ def off_main(root, cites):
         parts = line.split()
         if len(parts) == 3 and parts[1] == "commit" and FULL.fullmatch(parts[0]) \
                 and parts[0] not in in_main:
-            off[tok] = cites[tok][0]
+            off[parts[0]] = min(off.get(parts[0], cites[tok][0]), cites[tok][0],
+                                key=walk_key)
     return off
 
 
@@ -192,16 +205,18 @@ def main():
             os.path.expanduser("~/.claude/state")
         path = statefile(state_dir, session)
         doc = remembered(path)
-        said = doc.get(root, [])
+        roots = doc["roots"] if doc.get("v") == VERSION and \
+            isinstance(doc["roots"], dict) else {}
+        said = roots.get(root, [])
         whole = isinstance(said, list) and all(
-            isinstance(t, str) for t in said)
-        first = root not in doc or not whole  # первый обход сессии по этому корню
+            isinstance(t, str) and FULL.fullmatch(t) for t in said)
+        first = root not in roots or not whole  # первый обход сессии по этому корню
         if first:                             # форма перечня неверна — снова базлайн
             said = []
         new = {} if first else {t: f for t, f in off.items() if t not in said}
         if first or new:               # базлайн пишется молча, пустой — тоже
-            doc[root] = sorted(set(said) | set(off))
-            if not remember(path, doc):
+            roots[root] = sorted(set(said) | set(off))
+            if not remember(path, {"v": VERSION, "roots": roots}):
                 return 0                      # не записалось — событие не подано
             if new:
                 emit(f"⌗ {t} вне истории main — {f}"
