@@ -1051,6 +1051,21 @@ try:
     got = state_list("s45e", NT)
     results[-1] = (45, results[-1][1], results[-1][2] or (
         None if got is None else f"ствол без веток поставил отметку {got!r}"))
+    # ствол назван иначе (git-flow: develop): первый вызов for-each-ref его ref не
+    # видел, читаются вторым вызовом; строка зовёт ствол его именем
+    DV = os.path.join(TMP, "dv")
+    git("clone", "-q", NT, DV)
+    assert g(DV, "symbolic-ref", "refs/remotes/origin/HEAD") == "refs/remotes/origin/develop"
+    dv0 = g(DV, "rev-parse", "HEAD")
+    put(DV, "backlog/dv.md", f"ствол `{dv0[:7]}`\n")
+    silent(45, "ствол develop по origin/HEAD: имя из ствола молчит", DV, "s45d")
+    got = state_list("s45d", DV)
+    results[-1] = (45, results[-1][1], results[-1][2] or (
+        None if got == [] else f"в файле {got!r}"))
+    dv1 = side(DV, "dv1", base="develop")
+    put(DV, "backlog/dv1.md", f"`{dv1[:7]}`\n")
+    prints(45, "ствол develop по origin/HEAD: имя вне ствола печатается со своим стволом",
+           DV, "s45d", [(dv1, "backlog/dv1.md")], forbid=("вне истории main",))
 
 finally:
     after = len(sha_files(LIVE))     # до уборки: LIVE лежит в TMP
