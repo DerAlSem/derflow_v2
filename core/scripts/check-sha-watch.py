@@ -983,11 +983,11 @@ try:
     # --- №45: ствол — обе истории, локальная и origin (DF-49) -------------------
     # До DF-49 историей служила одна локальная refs/heads/main: репозиторий со
     # стволом master молчал целиком, имя, влитое в origin/main при отстающей
-    # локальной, звалось вне истории. Имя ствола — по origin/HEAD; нет его —
-    # первое из main, master, у которого есть локальная ветка либо origin/<имя>
-    # (репозиторий без origin — решение владельца 29.11.2026; остальное — вывод
-    # сессии C·49.1). Клоны настоящие: git clone ставит origin/HEAD на ветку
-    # источника; источники — фикстуры выше.
+    # локальной, звалось вне истории. Имя ствола — по origin/HEAD (вывод сессии
+    # C·49.1, владелец по отдельности не подтверждал); нет его — локальная main,
+    # нет её — master (решение владельца 29.11.2026, одно и с origin, и без
+    # него; origin/<имя> стволом не делает). Клоны настоящие: git clone ставит
+    # origin/HEAD на ветку источника; источники — фикстуры выше.
     SRC = repo("src", branch="master")
     s0 = g(SRC, "rev-parse", "HEAD")
     MA = os.path.join(TMP, "ma")
@@ -1065,7 +1065,7 @@ try:
     results[-1] = (45, results[-1][1], results[-1][2] or (
         None if got == [] else f"в файле {got!r}"))
     # origin есть, origin/HEAD не задан (git remote add вместо clone): ствол —
-    # первое из main, master; обе ветки есть — main
+    # локальная main, нет её — master; обе локальные ветки есть — main
     git("-C", NH, "symbolic-ref", "--delete", "refs/remotes/origin/HEAD")
     assert git("-C", NH, "symbolic-ref", "-q", "refs/remotes/origin/HEAD").returncode != 0
     nh0 = g(NH, "rev-parse", "refs/heads/main")
@@ -1075,6 +1075,43 @@ try:
     put(NH, "backlog/nh1.md", f"`{nh1[:7]}`\n")
     prints(45, "origin/HEAD не задан, обе ветки есть: ствол main — имя из master зовётся",
            NH, "s45h", [(nh1, "backlog/nh1.md")], forbid=("вне истории master",))
+    # локальная master, есть origin/main, origin/HEAD не задан: ствол — master,
+    # origin/main его не делает (решение владельца 29.11.2026 — правило одно и
+    # с origin, и без него). Локальная main снята — история ствола другая:
+    # новая сессия и строка сверки базлайна
+    g(NH, "checkout", "-q", "master")
+    g(NH, "branch", "-q", "-d", "main")
+    assert g(NH, "for-each-ref", "--format=%(refname)", "refs/heads").split() == \
+        ["refs/heads/master"]
+    remotes = g(NH, "for-each-ref", "--format=%(refname)", "refs/remotes").split()
+    assert "refs/remotes/origin/main" in remotes and "refs/remotes/origin/master" not in remotes
+    assert git("-C", NH, "symbolic-ref", "-q", "refs/remotes/origin/HEAD").returncode != 0
+    nh2 = commit(NH, "на локальном master")
+    put(NH, "backlog/nh.md", "заметка\n")
+    put(NH, "backlog/nh1.md", f"`{nh1[:7]}`\n")
+    hook(NH, "s45t")                             # базлайн: имя из master — в истории ствола
+    got = state_list("s45t", NH)
+    kinds["молчит"] += 1
+    results.append((45, "локальная master, origin/main, без origin/HEAD: имени из master "
+                    "в перечне нет", None if got == [] else f"в файле {got!r}"))
+    put(NH, "backlog/nh2.md", f"`{nh2[:7]}`\n")
+    silent(45, "локальная master, origin/main, без origin/HEAD: имя из master молчит",
+           NH, "s45t")
+    put(NH, "backlog/nh.md", f"`{adv4[:7]}`\n")
+    prints(45, "локальная master, origin/main, без origin/HEAD: имя из origin/main зовётся "
+           "вне истории master", NH, "s45t", [(adv4, "backlog/nh.md")],
+           forbid=("вне истории main",))
+    # ни одной локальной из main, master — только origin/main: ствола нет, хук
+    # молчит целиком и отметки не ставит (слепое пятно; origin/main не спасает)
+    g(NH, "checkout", "-q", "--detach")
+    g(NH, "branch", "-q", "-D", "master")
+    assert g(NH, "for-each-ref", "--format=%(refname)", "refs/heads").strip() == ""
+    put(NH, "backlog/nh.md", f"`{adv4[:7]}`\n")
+    silent(45, "ни одной локальной из main, master, только origin/main: ствола нет — пусто",
+           NH, "s45u")
+    got = state_list("s45u", NH)
+    results[-1] = (45, results[-1][1], results[-1][2] or (
+        None if got is None else f"проход поставил отметку {got!r}"))
     # ствола нет вовсе: ни main, ни master, ни origin/HEAD — проход не считается
     NT = repo("nt", branch="develop")
     nt1 = commit(NT, "develop")
