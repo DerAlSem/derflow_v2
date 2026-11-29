@@ -1,9 +1,9 @@
 ---
 id: doc-11
-title: sha-watch.py — сторож «SHA вне main» в backlog
+title: sha-watch.py — сторож «SHA вне ствола» в backlog
 type: other
 created_date: '2026-11-28T15:31:16Z'
-updated_date: '2026-11-29T13:19:13Z'
+updated_date: '2026-11-29T13:34:59Z'
 ---
 Что делает `core/hooks/sha-watch.py` на каждый ход пользователя, — по факту кода (DF-41, DF-48, DF-51 и DF-49, 29.11.2026). Числа замеров и мутантов — в шапке стенда `core/scripts/check-sha-watch.py`; испытываемый файл и среда запуска стендов — doc-7.
 
