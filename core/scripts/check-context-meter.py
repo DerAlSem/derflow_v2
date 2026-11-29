@@ -247,7 +247,7 @@ check-sha-watch.py. Прежде зависшая копия под METER= ве�
 ✅ 0 ❌ 67). Живой — ✅ 80 ❌ 0 в шелле ztui, в чистой среде и с подложенным
 ZCODE_SESSION_ID, выводы равны.
 """
-import glob, json, os, re, shutil, signal, sqlite3, subprocess, sys, tempfile
+import glob, json, os, re, shutil, signal, sqlite3, subprocess, sys, tempfile, traceback
 
 # 🔴 Испытываемый файл — ИЗ СВОЕГО ЧЕКАУТА: от __file__ физическим путём; хук
 # лежит уровнем выше (стенд — в core/scripts, хук — в core/hooks). METER=
@@ -319,17 +319,29 @@ def hook(payload, env):
     """Один запуск хука — оба контракта, с лимитом LIMIT секунд (28.11.2026,
     DF-50). Зависший запуск subprocess убивает и ждёт; стенд печатает красную
     строку «timeout», а дальше хука не пускает: прогон кончается итогом в
-    пределах одного лимита, а не ждёт его на каждой пробе."""
+    пределах одного лимита, а не ждёт его на каждой пробе.
+    Код возврата и stderr — красной строкой (29.11.2026, DF-53): прежде
+    возвращался один stdout, и заглушка, упавшая с ошибкой, была зелёной. После
+    запуска читается `stopping`: проглоченный финализатором SystemExit
+    обработчика поднимается заново — обрыв не откладывается до конца прогона."""
     global hung
     if hung:
         return ""
+    p = None
     try:
         p = subprocess.run([sys.executable, H, "--tool"], input=json.dumps(payload),
                            capture_output=True, text=True, env=env, timeout=LIMIT)
     except subprocess.TimeoutExpired:
         hung = True
         judge(f"timeout: запуск хука не кончился за {LIMIT} с — лимит, как у соседних стендов", False)
+    if stopping:        # SystemExit обработчика проглотил финализатор `Popen.__del__`
+        raise SystemExit(stop_code)
+    if p is None:
         return ""
+    err = " ".join(p.stderr.split())
+    if p.returncode or err:
+        what = f"вышел с кодом {p.returncode}" if p.returncode else "писал в stderr"
+        judge(f"🔴 запуск хука {what}" + (f": {err[:120]}" if err else ""), False)
     return p.stdout.strip()
 
 def run(records, sid):
@@ -407,10 +419,20 @@ cases = [
 # Уборка прежде была немой (rmtree с ignore_errors, OSError мимо) и без «итога»
 # на сигнальном пути: теперь после неё печатается сверка остатка, непустой
 # остаток краснит прогон, а «итог» есть на обоих путях.
+# 🔴 Проглоченный обрыв (29.11.2026, DF-53). Обработчик исполнялся и внутри
+# финализатора — на входе `Popen.__del__`: брошенный там SystemExit не выходит
+# наружу, Python печатает «Exception ignored while calling deallocator» и идёт
+# дальше. Флаг `stopping` стоял, а его после обработчика никто не читал: прогон
+# дорабатывал до ✅ 80 ❌ 0 и выходил с кодом 0 (1 обрыв из 192 в лентах DF-50).
+# Теперь код обрыва хранится в `stop_code`, `hook()` после каждого запуска хука
+# читает `stopping` и поднимает SystemExit заново, хвост прогона читает его ещё
+# раз после try — на случай обрыва, проглоченного после последнего запуска.
 SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT)
 SIGNAME = {signal.SIGINT: "SIGINT", signal.SIGTERM: "SIGTERM",
            signal.SIGHUP: "SIGHUP", signal.SIGQUIT: "SIGQUIT"}
 stopping = False
+stop_code = None     # код обрыва 128 + номер: SystemExit обработчика может проглотить финализатор (DF-53)
+kids = set()         # потомки os.fork() (писатель №77), которых уборка обязана убить и дождаться (DF-53)
 
 def quiet():
     """Первое действие обработчика и уборки: блокирует четыре сигнала в этом потоке."""
@@ -421,8 +443,16 @@ def cleanup():
     и всё заведённое этим процессом во временном каталоге — по тегу с pid: в нём
     и дом ZCode, и дом Claude Code. Начинается с блокировки сигналов, чтобы
     сигнал, пришедший во время уборки, не прервал её. Что снять не удалось,
-    остаётся и называется сверкой остатка после уборки (`leftover`)."""
+    остаётся и называется сверкой остатка после уборки (`leftover`).
+    Потомки os.fork() (DF-53) убиваются и дожидаются раньше снятия временного:
+    писатель, переживший обрыв, дописал бы файлы в уже снятый каталог."""
     quiet()
+    for pid in list(kids):
+        try: os.kill(pid, signal.SIGKILL)
+        except ProcessLookupError: pass
+        try: os.waitpid(pid, 0)
+        except ChildProcessError: pass
+        kids.discard(pid)
     for sid in sids + FIXED + mx_sids:
         unhook(sid)
     for p in glob.glob(os.path.join(tempfile.gettempdir(), TAG + "*")):
@@ -448,18 +478,23 @@ def terminate(signum, frame):
     затем SystemExit с кодом 128 + номер сигнала. Сигнал, пришедший до блокировки,
     исполняет обработчик ещё раз: повторный запуск дорабатывает до SystemExit и
     снимает первый — тело исполнено один раз. Запуск после `stopping` уходит без
-    исключения: уборка (в finally того же SystemExit) не должна оборваться."""
-    global stopping
+    исключения: уборка (в `finally` первого SystemExit) не должна оборваться.
+    Код запоминается в `stop_code`: SystemExit может быть проглочен
+    финализатором, тогда обрыв поднимает `hook()` или хвост прогона (DF-53)."""
+    global stopping, stop_code
     quiet()
     if stopping:
         return
     stopping = True
-    raise SystemExit(128 + signum)
+    stop_code = 128 + signum
+    raise SystemExit(stop_code)
 
 
 for sig in SIGNALS:
     signal.signal(sig, terminate)
+CODES = tuple(128 + s for s in SIGNALS)
 cut = None            # сигнал, оборвавший прогон (128 + номер): после try — строка обрыва, сверка остатка и «итог»
+fault = None          # непойманное исключение проб (не SystemExit сигнала): после try — трейсбек, код 1, сверка и «итог»
 try:
     for n, (name, recs, expect) in enumerate(cases):
         sid = "t-" + name[:8].replace(" ", ""); sids.append(sid)
@@ -855,10 +890,16 @@ create trigger part_sequence_autofill after insert on part when new.sequence is 
     # на закрытии чекпоинтит базу и убирает -wal/-shm, mode=ro не трогает ни байта.
     # Писатель — потомок os.fork(): обработчики `terminate` он наследует, выходит
     # через os._exit — без буферов родителя и без его finally.
+    # 🔴 Писатель — в учёте уборки (29.11.2026, DF-53). Прежде обрыв между fork и
+    # `waitpid` оставлял потомка жить дальше уборки. Сигналы блокируются на время
+    # fork и записи pid в `kids` — обрыв в этом окне ждёт разблокировки и застаёт
+    # писателя уже в учёте; блокировка достаётся и потомку, сигнал группы (Ctrl+C
+    # в терминале) его не прерывает. Уборка убивает писателя из `kids` и ждёт его.
     d = os.path.join(ZHOME, ".zcode", "cli", "db"); os.makedirs(d, exist_ok=True)
     path = os.path.join(d, "db.sqlite")
     for s in ("", "-wal", "-shm"):
         if os.path.exists(path + s): os.unlink(path + s)
+    mask = signal.pthread_sigmask(signal.SIG_BLOCK, SIGNALS)   # fork и учёт pid — под блокировкой, без окна для сигнала
     pid = os.fork()
     if pid == 0:                        # писатель: коммит и гибель без закрытия связи
         try:
@@ -874,7 +915,10 @@ create trigger part_sequence_autofill after insert on part when new.sequence is 
         except BaseException:
             os._exit(1)
         os._exit(0)
+    kids.add(pid)
+    signal.pthread_sigmask(signal.SIG_SETMASK, mask)
     _, st = os.waitpid(pid, 0)
+    kids.discard(pid)
     before = os.path.getsize(path)
     zctx(run_z(None, "t-ro"))
     judge("ZCode: хук базу не пишет — файл базы и WAL на месте, хук — последняя связь",
@@ -899,14 +943,27 @@ create trigger part_sequence_autofill after insert on part when new.sequence is 
     judge("ZCode: защёлка — не на второе событие из STAY: [Dx, A] молчит и не защёлкивает, следом [A, B] печатает",
           first == "" and not latched and want("B", ".zcode/scripts/hand.sh") in second)
 except SystemExit as e:      # сигнал: обработчик поднял SystemExit(128 + номер); уборка — в finally
-    if e.code not in tuple(128 + s for s in SIGNALS):
+    if e.code not in CODES:  # чужой SystemExit — Python-у, как прежде
         raise
     cut = e.code
+except BaseException as e:   # непойманное исключение проб: трейсбек и код 1 — после уборки, сверки остатка и «итога» (DF-53)
+    fault = e
 finally:
-    cleanup()
+    try:
+        cleanup()
+    except Exception as e:   # исключение уборки (DF-53): напечатано и краснит прогон, но не подменяет ни код сигнала, ни трейсбек проб
+        judge(f"🔴 уборка бросила {type(e).__name__}: {e}", False)
+        sys.stdout.flush(); traceback.print_exception(e)
+if cut is None and stopping:     # обрыв, проглоченный финализатором после последнего запуска хука
+    cut = stop_code
 if cut is not None:
     print(f"  ❌ прогон оборван сигналом {cut - 128} ({SIGNAME[cut - 128]}): пробы после него не исполнялись")
     ok = False; bad_n += 1
+if fault is not None:
+    print(f"  ❌ прогон упал исключением {type(fault).__name__}: {' '.join(str(fault).split())[:120]}"
+          " — пробы после него не исполнялись, трейсбек в stderr")
+    ok = False; bad_n += 1
+    sys.stdout.flush(); traceback.print_exception(fault)
 left = leftover()
 judge("уборка: остаток после прогона — " + (", ".join(left) if left else "ничего, защёлок 0, во временном каталоге 0"),
       not left)
