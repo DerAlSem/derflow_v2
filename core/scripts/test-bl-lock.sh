@@ -245,4 +245,28 @@ done
   || bad "«.» и «..»: bl-locks или его родитель потерян"
 [ -f "$locks/DF-KEEP13/owner" ] && ok "KEEP13: соседний замок цел" || bad "KEEP13: замок потерян"
 
+# две точки — внук (DF-30.1.1): списку всё равно, сколько точек
+run "$repo" -- take T14.1.1 alice >/dev/null
+[ -f "$locks/DF-T14.1.1/owner" ] && ok "T14.1.1: take — замок под полным ID с двумя точками" \
+  || bad "T14.1.1: take не поставил замок"
+if run "$repo" -- take DF-T14.1.1 mallory >/dev/null 2>&1; then
+  bad "T14.1.1: второй take прошёл вместо конфликта"
+else
+  rc=$?; [ "$rc" -eq 3 ] && ok "T14.1.1: конфликт с кодом 3" || bad "T14.1.1: код $rc вместо 3"
+fi
+if run "$repo" -- release DF-T14.1.1; then
+  ok "T14.1.1: release — код 0"
+else
+  bad "T14.1.1: release упал, код $?"
+fi
+no_lock T14.1.1 && ok "T14.1.1: release снял замок внука" || bad "T14.1.1: release не снял замок"
+
+# drop задачи, которой нет, — как take: отказ до правки задачи и замка (AC#9 гонял один take)
+if run "$repo" -- drop GONE14 dave >/dev/null 2>&1; then
+  bad "GONE14: drop без задачи прошёл"
+else
+  ok "GONE14: drop без задачи отказал"
+fi
+[ ! -e "$locks"/*GONE14* ] 2>/dev/null && ok "GONE14: замка нет" || bad "GONE14: остался замок"
+
 [ "$fail" -eq 0 ] && echo "все тесты зелёные" || { echo "есть красные"; exit 1; }
