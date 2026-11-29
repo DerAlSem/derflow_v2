@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """waiting — реестр не-сейчас-работы: строка, хранилище, пробуждение.
 
-    waiting.py new "<заголовок>" [--global]
+    waiting.py new "<заголовок>"
     waiting.py list [--all]
     waiting.py done <id> "<почему>"
     waiting.py stamp <id>
@@ -11,9 +11,10 @@
     waiting.py wake
     waiting.py doctor [--install]
 
-Строка — файл `<repo>/.claude/waiting/YYYYMMDD-NN.md` ОСНОВНОГО чекаута,
-беспроектная — `~/.claude/waiting/`. У файла один писатель, и это человек:
-всё машинно-производное живёт в кэше `~/.claude/waiting-cache/`.
+Строка — файл `<repo>/.claude/waiting/YYYYMMDD-NN.md` ОСНОВНОГО чекаута;
+беспроектного ящика нет, `new` вне репозитория отказывает кодом 2. У файла один
+писатель, и это человек: всё машинно-производное живёт в кэше
+`~/.claude/waiting-cache/`.
 
 Форма отказывает при `list`, а не при заведении: заполнить всё сразу нельзя по
 построению — проба часто ещё не известна. `list` печатает недооформленные
@@ -49,13 +50,12 @@ from datetime import date, datetime, timedelta
 # здесь сразу, чтобы шапка файла не переписывалась четыре раза подряд.
 
 # WAITING_HOME существует ради стенда укусов: без подмены дома укусы писали бы в
-# живой ~/.claude/waiting и не воспроизводились бы дважды подряд. Подменяет
-# разом три вещи — беспроектный ящик, кэш и файл корней.
+# живой кэш ~/.claude/waiting-cache и не воспроизводились бы дважды подряд.
+# Подменяет разом кэш, замок пробы, файл корней и settings.json.
 HOME = pathlib.Path(os.environ.get("WAITING_HOME") or (pathlib.Path.home() / ".claude"))
 BOX = "waiting"                  # имя каталога-ящика внутри репозитория
 CACHE = HOME / "waiting-cache"
 ROOTS = HOME / "waiting-roots.txt"
-HOME_REPO_ID = "home"            # Р4: у ящика дома id фиксирован
 DAYS_WITH_PROBE = 30             # инвариант 5: подстраховка там, где спрашивает машина
 DAYS_NO_PROBE = 7                # инвариант 5: единственный датчик там, где не спрашивает никто
 # Р11: число ВЫБРАНО 11.09.2026, а не временное. Основание названо вслух, потому
@@ -134,8 +134,8 @@ class Box:
     """Ящик строк: каталог, его глобальный id и репозиторий-владелец."""
     dir: pathlib.Path
     repo_id: str
-    repo: pathlib.Path        # None у ящика дома
-    branch: str               # None у ящика дома
+    repo: pathlib.Path
+    branch: str               # None у ящика по каталогу и без единого коммита
 
 
 def repo_id_of(main):
@@ -146,8 +146,7 @@ def repo_id_of(main):
     любой lib/ на любой глубине — 10.09.2026 так потерялся файл при коммите), а
     общий модуль ради десяти строк дороже, чем повтор с этой ссылкой. Отличие
     одно и намеренное: хэшуется путь основного чекаута, а не каталога .git —
-    здесь id принадлежит ЯЩИКУ (Р4), и у ящика дома каталога .git может не быть
-    вовсе.
+    здесь id принадлежит ЯЩИКУ (Р4), а не каталогу .git.
     """
     slug = "".join(c if (c.isalnum() or c in "._-") else "-" for c in main.name)
     slug = slug.lstrip(".")[:32] or "repo"
@@ -168,25 +167,20 @@ def worktree_main(repo):
     return (c.parent if c.name == ".git" else c).resolve()
 
 
-def home_box():
-    return Box(dir=HOME / BOX, repo_id=HOME_REPO_ID, repo=None, branch=None)
-
-
 def repo_box(cwd=None):
-    """Ящик для текущего положения.
+    """Ящик для текущего положения либо None вне репозитория.
 
-    Три развилки, и каждая куплена: не репозиторий → дом; основной чекаут ЕСТЬ
-    ~/.claude → дом (иначе `new` завёл бы ~/.claude/.claude/waiting/ и сделал
-    существующие строки невидимыми — а изнутри ~/.claude зовут ежедневно);
-    ворктри → его основной чекаут, молча и без отказа (Р9).
+    Вне репозитория ящика нет — и отказ здесь не живёт: `wake` из `~` зовёт
+    эту функцию ради ПОРЯДКА печати и обязан уйти с дельтой (Р16). Отказывает
+    `new` — refuse_new(). Ворктри → его основной чекаут, молча и без отказа
+    (Р9). Репозиторий в самом ~/.claude ящиком не стал бы: `new` в нём
+    остановит сторож корней скана.
     """
     cwd = pathlib.Path(cwd) if cwd else pathlib.Path.cwd()
     rc, _top, _ = git("rev-parse", "--show-toplevel", cwd=cwd)
     if rc != 0:
-        return home_box()
+        return None
     main = worktree_main(cwd)
-    if main == HOME.resolve():
-        return home_box()
     rc, branch, _ = git("rev-parse", "--abbrev-ref", "HEAD", cwd=cwd)
     return Box(dir=main / ".claude" / BOX, repo_id=repo_id_of(main),
                repo=main, branch=(branch if rc == 0 else None))
@@ -195,8 +189,6 @@ def repo_box(cwd=None):
 def box_of_dir(d):
     """Ящик по каталогу: id принадлежит КАТАЛОГУ, а не пути, которым пришли."""
     d = pathlib.Path(d).resolve()
-    if d == (HOME / BOX).resolve():
-        return home_box()
     main = d.parent.parent
     return Box(dir=d, repo_id=repo_id_of(main), repo=main, branch=None)
 
@@ -522,10 +514,6 @@ def roots():
 def boxes():
     """Каталоги-ящики. Список репозиториев НЕ ведётся — выводится глобом:
     ведённый индекс расходится с реальностью молча, скан не может.
-
-    `~/.claude/waiting/` добавляется ОТДЕЛЬНОЙ строкой: глоб
-    <root>/*/.claude/waiting по корню ~/.claude дал бы
-    ~/.claude/*/.claude/waiting и не нашёл бы его вовсе.
     """
     seen, out = set(), []
     for root in roots():
@@ -539,9 +527,6 @@ def boxes():
             if r not in seen:
                 seen.add(r)
                 out.append(r)
-    h = HOME / BOX
-    if h.is_dir() and h.resolve() not in seen:
-        out.append(h.resolve())
     return out
 
 
@@ -1048,15 +1033,13 @@ def close_to(row, here):
 
     Одного ящика мало, и это замерено: у `gmb_v2` проектный ящик недоступен
     (основной чекаут отцеплен нарочно, main держит ворктри deploy-main), и 13
-    его строк живут в ящике дома. Порядок по одному ящику отрезал бы от сессии
-    ровно то, что к её проекту и относится.
+    его строк жили в домашнем ящике (упразднён 29.11.2026, DF-42.1). Порядок
+    по одному ящику отрезал бы от сессии ровно то, что к её проекту и относится.
     """
     if here is None:
         return False
     if row.box.repo_id == here.repo_id:
         return True
-    if here.repo is None:
-        return False
     f = row.fields.get("entry")
     return bool(f) and names_repo(f.value, here.repo)
 
@@ -1145,10 +1128,10 @@ def wake():
     # группой заголовок не добавляет ни бита, а дельта стоит токенов на каждом
     # старте любой сессии. Молчаливая перестановка при этом хуже отсутствия
     # порядка — читатель не знает, почему список такой, и примет верх за всё.
-    where = (f"этот репозиторий: {here.repo.name}" if here and here.repo
-             else "ящик дома (~/.claude)")
     if near and far:
-        groups = [(f"  — {where} —", near), ("  — другие ящики —", far)]
+        # near немыслим без here: close_to() при here=None всегда False.
+        groups = [(f"  — этот репозиторий: {here.repo.name} —", near),
+                  ("  — другие ящики —", far)]
     elif far:
         groups = [("  — здесь созревшего нет; другие ящики —", far)]
     else:
@@ -1845,12 +1828,52 @@ entry: {entry}
 """
 
 
+TASK = "задача Backlog там, где будет работа"
+
+
+def inside_roots(p):
+    """Лежит ли каталог под одним из корней скана — сам корень считается."""
+    p = pathlib.Path(p).resolve()
+    for root in roots():
+        r = root.resolve()
+        if p == r or r in p.parents:
+            return True
+    return False
+
+
+def roots_text():
+    return ", ".join(display_path(r) for r in roots())
+
+
+def refuse_new(cwd):
+    """Отказ `new` вне репозитория. Код 2: положение, а не форма.
+
+    Текст зависит от корней скана. Под корнем не-репозиторий — проект без git:
+    `git init` даёт ящик, который скан найдёт. Вне корней (дом, `~/.claude`,
+    `/tmp`) `git init` дал бы строку, которую реестр не увидит, — там путь
+    один. Решение владельца 28.11.2026, DF-42.1.
+    """
+    what = display_path(cwd)
+    if inside_roots(cwd):
+        die(2, f"{what} — не git-репозиторий, а беспроектного ящика нет "
+               f"(упразднён, DF-42.1). Два пути: `git init` здесь, если это "
+               f"проект, — ящик .claude/{BOX}/ появится сам; либо {TASK}.")
+    die(2, f"{what} — не git-репозиторий вне корней скана ({roots_text()}), "
+           f"а беспроектного ящика нет (упразднён, DF-42.1): реестр строку "
+           f"не увидит. Путь один: {TASK}.")
+
+
 def cmd_new(a):
-    box = home_box() if a.global_box else repo_box()
+    box = repo_box()
+    if box is None:
+        refuse_new(pathlib.Path.cwd())
+    if not inside_roots(box.repo):
+        die(2, f"{display_path(box.repo)} — репозиторий вне корней скана "
+               f"({roots_text()}): реестр строку не увидит. Путь один: {TASK}.")
     box.dir.mkdir(parents=True, exist_ok=True)
     today = datetime.now().date()
     name = claim_name(box.dir, today)
-    entry = yaml_quote(f"{display_path(box.repo)} · {box.branch or '?'}") if box.repo else "none"
+    entry = yaml_quote(f"{display_path(box.repo)} · {box.branch or '?'}")
     path = box.dir / f"{name}.md"
     path.write_text(TEMPLATE.format(
         title=yaml_quote(a.title),
@@ -1872,9 +1895,6 @@ def main(argv=None):
 
     p_new = sub.add_parser("new", help="завести строку")
     p_new.add_argument("title", help="заголовок строки, по-русски")
-    # dest обязателен: `global` — ключевое слово Python, a.global не разбирается.
-    p_new.add_argument("--global", dest="global_box", action="store_true",
-                       help="строка без проекта — в ~/.claude/waiting/")
     p_new.set_defaults(fn=cmd_new)
 
     p_list = sub.add_parser("list", help="что ждёт события снаружи")
