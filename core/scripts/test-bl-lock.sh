@@ -15,12 +15,12 @@ env_dir="$(mktemp -d)"
 trap 'rm -rf "$env_dir"' EXIT
 bin="$env_dir/bin"; mkdir "$bin"
 # Стаб: task view <ID> --json — как CLI, короткий (T1) приходит полным (DF-T1),
-# полный — как есть; ID со словом GONE — задачи нет.
+# полный — как есть; ID со словом GONE, а также «.» и «..» — задачи нет.
 cat > "$bin/backlog" <<'STUB'
 #!/usr/bin/env bash
 echo "stub: backlog $*" >> "${STUB_LOG:-/dev/null}"
 if [ "$1 $2" = "task view" ]; then
-  case "$3" in *GONE*) echo "task not found" >&2; exit 1 ;; esac
+  case "$3" in *GONE*|.|..) echo "task not found" >&2; exit 1 ;; esac
   printf '{"task":{"id":"DF-%s"}}\n' "${3#DF-}"
 else
   echo "ok"
@@ -179,5 +179,70 @@ else
   ok "GONE11: release со странным ID отказал"
 fi
 [ -f "$locks/DF-GONE11/owner" ] && ok "GONE11: соседний замок цел" || bad "GONE11: замок потерян"
+
+# AC#11 (DF-52): подзадача — номер с точкой (DF-30.1). take и drop точку принимали всегда:
+# их ID — ответ CLI. Отказывал один release: белый список пути к rm пропускал буквы, цифры и
+# дефис, и bl-done.sh подзадачи ставил Done и падал на «странный ID» с живым замком
+# (29.11.2026). Замок родителя T11 здесь же — контроль: действия над T11.N его не трогают.
+run "$repo" -- take T11 alice >/dev/null
+run "$repo" -- take T11.1 bob >/dev/null
+[ -f "$locks/DF-T11.1/owner" ] && ok "T11.1: take коротким — замок под полным ID с точкой" \
+  || bad "T11.1: take коротким не поставил замок"
+if run "$repo" -- take DF-T11.1 mallory >/dev/null 2>&1; then
+  bad "T11.1: второй take полным ID прошёл вместо конфликта"
+else
+  rc=$?; [ "$rc" -eq 3 ] && ok "T11.1: конфликт короткий → полный с кодом 3" || bad "T11.1: код $rc вместо 3"
+fi
+grep -qx 'who: bob' <<<"$(owner_of T11.1)" && ok "T11.1: первый владелец цел" \
+  || bad "T11.1: первый владелец перезаписан"
+if run "$repo" -- release T11.1; then
+  ok "T11.1: release коротким — код 0"
+else
+  bad "T11.1: release коротким упал, код $?"
+fi
+no_lock T11.1 && ok "T11.1: release коротким снял замок подзадачи" \
+  || bad "T11.1: release коротким не снял замок"
+run "$repo" -- take DF-T11.2 carol >/dev/null
+if run "$repo" -- take T11.2 mallory >/dev/null 2>&1; then
+  bad "T11.2: второй take коротким прошёл вместо конфликта"
+else
+  rc=$?; [ "$rc" -eq 3 ] && ok "T11.2: конфликт полный → короткий с кодом 3" || bad "T11.2: код $rc вместо 3"
+fi
+if run "$repo" -- release DF-T11.2; then
+  ok "T11.2: release полным — код 0"
+else
+  bad "T11.2: release полным упал, код $?"
+fi
+no_lock T11.2 && ok "T11.2: release полным снял замок подзадачи" \
+  || bad "T11.2: release полным не снял замок"
+run "$repo" -- take T11.3 dan >/dev/null
+run "$repo" -- drop DF-T11.3 >/dev/null
+no_lock T11.3 && ok "T11.3: drop полным снял замок подзадачи, взятый коротким" \
+  || bad "T11.3: drop полным не снял замок"
+run "$repo" -- take DF-T11.4 eve >/dev/null
+run "$repo" -- drop T11.4 >/dev/null
+no_lock T11.4 && ok "T11.4: drop коротким снял замок подзадачи, взятый полным" \
+  || bad "T11.4: drop коротким не снял замок"
+[ -f "$locks/DF-T11/owner" ] && ok "T11: замок родителя цел" || bad "T11: замок родителя потерян"
+run "$repo" -- release T11 >/dev/null
+
+# подзадача-сирота: CLI не ответил, замок назван литералом с точкой
+mkdir -p "$locks/DF-GONE12.1"; printf 'who: old\n' > "$locks/DF-GONE12.1/owner"
+release_gone DF-GONE12.1 GONE12.1
+
+# точка в списке открыла дорогу «.» и «..» — это сам bl-locks и его родитель; оба режутся
+# до rm и по-своему («странный ID»), а не отказом самого rm
+mkdir -p "$locks/DF-KEEP13"; printf 'who: keep\n' > "$locks/DF-KEEP13/owner"
+for odd in . ..; do
+  if odd_out="$(run "$repo" -- release "$odd" 2>&1)"; then
+    bad "release $odd: прошёл"
+  else
+    grep -q "странный ID" <<<"$odd_out" && ok "release $odd: отказан списком до rm" \
+      || bad "release $odd: отказал не списком: $odd_out"
+  fi
+done
+[ -d "$locks" ] && [ -d "$repo/.git" ] && ok "«.» и «..»: bl-locks и его родитель целы" \
+  || bad "«.» и «..»: bl-locks или его родитель потерян"
+[ -f "$locks/DF-KEEP13/owner" ] && ok "KEEP13: соседний замок цел" || bad "KEEP13: замок потерян"
 
 [ "$fail" -eq 0 ] && echo "все тесты зелёные" || { echo "есть красные"; exit 1; }
