@@ -1886,9 +1886,9 @@ def cmd_new(a):
     if box is None:
         refuse_new(pathlib.Path.cwd())
     if not scan_sees(box.repo):
-        die(2, f"{display_path(box.repo)} — репозиторий вне корней скана или "
-               f"глубже их первого уровня ({roots_text()}): реестр строку не "
-               f"увидит — скан ищет ящики только у репозиториев, лежащих в "
+        die(2, f"{display_path(box.repo)} — репозиторий вне корней скана, в самом "
+               f"корне или глубже их первого уровня ({roots_text()}): реестр строку "
+               f"не увидит — скан ищет ящики только у репозиториев, лежащих в "
                f"корне первым уровнем. Путь один: {TASK}.")
     box.dir.mkdir(parents=True, exist_ok=True)
     today = datetime.now().date()
