@@ -209,10 +209,10 @@ echo "=== сборка отстала: --check доходит до конца (D
 
 # Отставший generated не заводится в чекауте install.sh даже на время: чекаут
 # общий. Укус идёт по копии рабочего состояния (core, hosts, skills, tools,
-# waiting, install.sh) в своём поддельном доме; метка — строка в конце
+# install.sh) в своём поддельном доме; метка — строка в конце
 # hosts/claude/generated/CLAUDE.md, эталон для возврата — файл чекаута.
 C="$ROOT/copy"; HC="$ROOT/home-copy"
-rsync -a "$IREPO/core" "$IREPO/hosts" "$IREPO/skills" "$IREPO/tools" "$IREPO/waiting" "$C/"
+rsync -a "$IREPO/core" "$IREPO/hosts" "$IREPO/skills" "$IREPO/tools" "$C/"
 cp "$I" "$C/install.sh"
 mkdir -p "$HC/.claude" "$HC/.zcode/cli" "$HC/.config/opencode" "$HC/.kimi-code"
 cp "$IREPO/hosts/claude/settings.json" "$HC/.claude/settings.json"
