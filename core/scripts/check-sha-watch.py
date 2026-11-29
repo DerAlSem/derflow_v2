@@ -985,8 +985,9 @@ try:
     # стволом master молчал целиком, имя, влитое в origin/main при отстающей
     # локальной, звалось вне истории. Имя ствола — по origin/HEAD; нет его —
     # первое из main, master, у которого есть локальная ветка либо origin/<имя>
-    # (решение владельца 29.11.2026). Клоны настоящие: git clone ставит
-    # origin/HEAD на ветку источника; источники — фикстуры выше.
+    # (репозиторий без origin — решение владельца 29.11.2026; остальное — вывод
+    # сессии C·49.1). Клоны настоящие: git clone ставит origin/HEAD на ветку
+    # источника; источники — фикстуры выше.
     SRC = repo("src", branch="master")
     s0 = g(SRC, "rev-parse", "HEAD")
     MA = os.path.join(TMP, "ma")
@@ -1051,8 +1052,6 @@ try:
     put(MA, "backlog/gh.md", f"`{adv3[:7]}`\n")
     prints(45, "remote назван не origin: имя вне локального ствола печатается", MA, "s45o",
            [(adv3, "backlog/gh.md")])
-    # origin есть, origin/HEAD не задан (git remote add вместо clone): ствол —
-    # первое из main, master; обе ветки есть — main
     # ствол main, локальная отстаёт (mprz, gmb_v2): до DF-49 имя из origin/main
     # звалось вне истории — ложная тревога
     NH = os.path.join(TMP, "nh")
@@ -1107,9 +1106,11 @@ try:
     got = state_list("s45r", A)
     results[-1] = (45, results[-1][1], results[-1][2] or (
         None if got is None else f"отказ поставил отметку {got!r}"))
-    # for-each-ref назвал ствол, веток которого нет: настоящий git так не печатает
-    # (висячий симлинк origin/HEAD он пропускает, git 2.54), случай держит
-    # заглушка — без сторожа rev-list без аргументов читал бы историю HEAD
+    # for-each-ref назвал ствол, веток которого нет: настоящий git так не
+    # печатает (висячий симлинк origin/HEAD он пропускает, git 2.54), случай
+    # держит заглушка. Без сторожа `not named[1]` итог тот же: rev-list без
+    # аргументов выходит кодом 129 с пустым stdout, и сторож `not names`
+    # возвращает None (M43 снят как неотличимый)
     B46 = os.path.join(TMP, "bin46")
     put(B46, "git", '#!/bin/sh\ncase " $* " in *" for-each-ref "*) '
         'echo "refs/remotes/origin/HEAD refs/remotes/origin/main"; exit 0 ;; esac\n'
