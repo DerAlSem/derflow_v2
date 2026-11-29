@@ -957,7 +957,7 @@ try:
     got = state_list("s45l", MA)
     kinds["молчит"] += 1
     results.append((45, "локальной ветки ствола нет: влитый локально уходит в базлайн молча",
-                    None if got == [ma1, ma2] else f"в файле {got!r}"))
+                    None if got == sorted([ma1, ma2]) else f"в файле {got!r}"))
     silent(45, "локальной ветки ствола нет: имя из origin молчит", MA, "s45l")
     ma4 = side(MA, "ma4", base="HEAD")
     put(MA, "backlog/ma4.md", f"`{ma4[:7]}`\n")
@@ -1028,14 +1028,29 @@ try:
     os.makedirs(os.path.join(GM, "master"))
     put(GM, "backlog/gm.md", f"`{gm1[:7]}`, `{gm2[:7]}`\n")
     prints(45, "каталог master в корне не глушит хука", GM, "s45g", [(gm2, "backlog/gm.md")])
-    # отказ for-each-ref: история не прочитана — проход не считается
+    # отказ for-each-ref: история не прочитана — проход не считается. Фикстура со
+    # стволом main: мутант, подставляющий при отказе refs/heads/main, на стволе
+    # master молчит сам — rev-list отказывает и там
     B45 = os.path.join(TMP, "bin45")
     stub(B45, "for-each-ref")
-    silent(45, "for-each-ref отказал — проход не считается", GM, "s45r",
+    silent(45, "for-each-ref отказал — проход не считается", A, "s45r",
            path=B45 + os.pathsep + os.environ.get("PATH", "/usr/bin:/bin"))
-    got = state_list("s45r", GM)
+    got = state_list("s45r", A)
     results[-1] = (45, results[-1][1], results[-1][2] or (
         None if got is None else f"отказ поставил отметку {got!r}"))
+    # for-each-ref назвал ствол, веток которого нет: настоящий git так не печатает
+    # (висячий симлинк origin/HEAD он пропускает, git 2.54), случай держит
+    # заглушка — без сторожа rev-list без аргументов читал бы историю HEAD
+    B46 = os.path.join(TMP, "bin46")
+    put(B46, "git", '#!/bin/sh\ncase " $* " in *" for-each-ref "*) '
+        'echo "refs/remotes/origin/HEAD refs/remotes/origin/main"; exit 0 ;; esac\n'
+        f'exec "{shutil.which("git")}" "$@"\n')
+    os.chmod(os.path.join(B46, "git"), 0o755)
+    silent(45, "for-each-ref назвал ствол без веток — проход не считается", NT, "s45e",
+           path=B46 + os.pathsep + os.environ.get("PATH", "/usr/bin:/bin"))
+    got = state_list("s45e", NT)
+    results[-1] = (45, results[-1][1], results[-1][2] or (
+        None if got is None else f"ствол без веток поставил отметку {got!r}"))
 
 finally:
     after = len(sha_files(LIVE))     # до уборки: LIVE лежит в TMP
