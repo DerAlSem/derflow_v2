@@ -1,11 +1,11 @@
 ---
 id: DF-49
-title: 'Сторож «SHA вне main»: ствол — локальная main, нет её — master'
+title: 'Сторож «SHA вне ствола»: ствол — локальная main, нет её — master'
 status: Done
 assignee:
   - '@wb-df49b'
 created_date: '2026-11-28T16:51:48Z'
-updated_date: '2026-11-29T14:24:48Z'
+updated_date: '2026-11-30T04:36:19Z'
 labels:
   - стенд
 dependencies: []
