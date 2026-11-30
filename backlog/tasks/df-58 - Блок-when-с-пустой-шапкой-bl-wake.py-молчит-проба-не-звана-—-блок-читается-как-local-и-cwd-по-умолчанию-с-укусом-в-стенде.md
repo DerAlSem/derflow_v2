@@ -3,9 +3,11 @@ id: DF-58
 title: >-
   Блок when с пустой шапкой: bl-wake.py молчит, проба не звана — блок читается
   как local и cwd по умолчанию, с укусом в стенде
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@wb-df58'
 created_date: '2026-11-30T04:19:38Z'
+updated_date: '2026-11-30T04:25:59Z'
 labels: []
 dependencies: []
 type: bug
