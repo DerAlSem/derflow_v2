@@ -14,7 +14,13 @@
 
 Все три строки шапки необязательны: блок с пустой шапкой — те же значения по
 умолчанию (с 30.11.2026, DF-58; до правки такой блок не разбирался и молчал).
-Разделитель `---` обязателен: без него блок не читается и тоже молчит.
+Разделитель `---` обязателен: без него блок не читается.
+Блок, который BLOCK не прочитал (без `---`, отступ у ограждения, CRLF, `--- ` с
+пробелом и другие — 14 форм), с 01.12.2026 (DF-59) не молчит: строка «⚪ проба
+не дошла <ID> · блок when не разобран: <причина> · <путь файла задачи>» — тот же
+глиф, что у недошедшей пробы, живёт, пока блок не починен; при наступившем сроке
+пересмотра стоит вместо строки сроков этой задачи. Разбор не расширен: ни одна из
+форм не начала зваться, причину называет unparsed_why().
 Созрело — проба вышла с 0 (и вывод совпал с match, если он задан).
 Код 141 читается как 0 (с 29.11.2026, DF-57): производитель трубы получает
 SIGPIPE, когда потребитель с ранним выходом (`grep -m1`, `grep -q`, `head`)
@@ -72,6 +78,10 @@ STALE = 30 * 60
 # брал первый из двух переводов строки, литерал \n — второй, захват начинался
 # с ---, и разделитель "\n---\n" в нём не находился — блок молчал.
 BLOCK = re.compile(r"```when(\s*\n.*?)\n```", re.S)
+# Ограждение «на глаз» (01.12.2026, DF-59) — шире BLOCK: отступ, пробел между знаками
+# и when, текст после when, тильды, заглавные. Разбор не ведёт — только находит блок,
+# который автор написал, а BLOCK не прочитал.
+FENCE = re.compile(r"^[ \t]*(`{3,}|~{3,})[ \t]*when\b([^\n]*)", re.M | re.I)
 DUE = re.compile(r"\(был (\d{4})-(\d{2})-(\d{2})\)\s*$")
 MONTHS = ("январь февраль март апрель май июнь июль август "
           "сентябрь октябрь ноябрь декабрь").split()
@@ -109,6 +119,73 @@ def parse_block(text):
             f[k.strip()] = v.strip()
     f["script"] = script
     return f
+
+
+def unparsed_why(text):
+    """Почему блок when не разобран: причины через «; » или None, когда
+    ограждения «на глаз» нет. Разбор не расширяет — только называет форму:
+    разбирает по-прежнему один BLOCK."""
+    text = text or ""
+    seen = list(FENCE.finditer(text))
+    if not seen:
+        return None
+    m = seen[0]                       # читается первый — как BLOCK.search
+    line = m.group(0).rstrip("\r")
+    norm, ind = line.strip(), line[:len(line) - len(line.lstrip(" \t"))]
+    why = []
+
+    def put(s):
+        if s not in why:
+            why.append(s)
+    if ind:
+        put("отступ у ограждения")
+    tail = m.group(2).strip()
+    if tail:
+        put(f"текст после when на строке ограждения: «{tail}»")
+    if not norm.startswith("```when"):
+        put(f"ограждение написано иначе: «{norm}»")
+    rest = text[m.end():]
+    if "\r\n" in rest:
+        put("переводы строки CRLF")
+        rest = rest.replace("\r\n", "\n")
+    # закрывающее ограждение — линия из тех же знаков, не короче открывающего
+    close = re.search(r"^[ \t]*%s{%d,}[ \t]*$"
+                      % (re.escape(m.group(1)[0]), len(m.group(1))), rest, re.M)
+    if not close:
+        put("нет закрывающего ограждения")
+    else:
+        # отступ открывающего срезан CLI у первой строки описания — остаётся
+        # у закрывающего и строк блока; в файле автор видит его у открывающего
+        if not ind:
+            ind = close.group(0)
+            ind = ind[:len(ind) - len(ind.lstrip(" \t"))]
+            if ind:
+                put("отступ у ограждения")
+        body = [l[len(ind):] if ind and l.startswith(ind) else l
+                for l in rest[:close.start()].split("\n")[1:-1]]
+        cut, miss = None, []
+        for i, l in enumerate(body):
+            if l == "---":
+                cut = i
+                break
+            if re.fullmatch(r"-{4,}", l):
+                miss.append((i, f"разделитель не из трёх дефисов: «{l}»"))
+            elif re.fullmatch(r"---[ \t]+", l):
+                miss.append((i, "разделитель --- с пробелом после дефисов"))
+            elif re.fullmatch(r"[ \t]+---[ \t]*", l):
+                miss.append((i, "разделитель --- с пробелом перед дефисами"))
+        if cut is None:
+            if miss:
+                for _, r in miss:
+                    put(r)
+                cut = miss[0][0]
+            else:
+                put("нет разделителя ---")
+        if cut is not None and all(not l.strip() for l in body[cut + 1:]):
+            put("пустое тело")
+    if len(seen) > 1:
+        put("в описании несколько блоков when — читается первый")
+    return "; ".join(why)
 
 
 def probe(f, root):
@@ -179,6 +256,10 @@ def _check(t, root, today):
             return f"🟢 созрело {tid} · {title}" + (f" · {note}" if note else "")
         if state == "unreachable":
             return f"⚪ проба не дошла {tid} · {note}"
+    # блок не прочитан — сигнал автору (01.12.2026, DF-59): до проверки срока, та же ⚪
+    why = None if f else unparsed_why(task.get("description", ""))
+    if why:
+        return f"⚪ проба не дошла {tid} · блок when не разобран: {why} · {task.get('path', '')}".rstrip(" ·")
     due = t.get("dueDate")
     if due and due <= today:
         return f"📅 срок пересмотра {tid} · {title} (был {due})"
