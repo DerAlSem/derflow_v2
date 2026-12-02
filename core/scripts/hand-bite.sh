@@ -351,5 +351,62 @@ git -C "$D" add -A; git -C "$D" commit -qm h
 chk 0 "…а Л проезжает: двойника у неё нет, и muzloto живёт под ней" "имя:     Л·лото"
 
 echo
+echo "=== имя таба: код из 1–3 букв — из двух и трёх букв едут, четыре буквы и двойник позади первой нет ==="
+
+# DF-60 (02.12.2026): гейт формы требовал ровно одну букву, и «DH·…» derharness
+# (коммит 5bfd03b) получал отказ кодом 4 — владелец завёл коды из 1–3 букв. Три
+# пропуска без отказа едут даром на гейте «ровно одна», отказ без пропусков — на
+# гейте «любые буквы»: пара обязательна. Имя фикстуры уникально на прогон — как у укуса
+# «промпт НЕСЁТ имя» выше. Обязательная подстрока — строка «имя:» из вывода: её
+# печатают все три копии hand.sh, а «промпт:» — только claude и zcode.
+D="$(mk code2 feature/dh)"
+mkdir -p "$D/.claude/handoff"
+UN="DH·карта-${ROOT##*.}"
+printf 'ветка: feature/dh\nимя: %s\n' "$UN" > "$D/.claude/handoff/dh.md"
+git -C "$D" add -A; git -C "$D" commit -qm h
+chk 0 "двухбуквенный код DH· проезжает" "имя:     $UN"
+
+D="$(mk code2m feature/mb)"
+mkdir -p "$D/.claude/handoff"
+UN="MB·мак-${ROOT##*.}"
+printf 'ветка: feature/mb\nимя: %s\n' "$UN" > "$D/.claude/handoff/mb.md"
+git -C "$D" add -A; git -C "$D" commit -qm h
+chk 0 "MB· — код macbook по ответу владельца 02.12.2026 — проезжает" "имя:     $UN"
+
+D="$(mk code3 feature/dst)"
+mkdir -p "$D/.claude/handoff"
+UN="DSt·стат-${ROOT##*.}"
+printf 'ветка: feature/dst\nимя: %s\n' "$UN" > "$D/.claude/handoff/dst.md"
+git -C "$D" add -A; git -C "$D" commit -qm h
+chk 0 "трёхбуквенный код со строчной внутри (DSt·) проезжает" "имя:     $UN"
+
+D="$(mk code4 feature/abcd)"
+mkdir -p "$D/.claude/handoff"
+printf 'ветка: feature/abcd\nимя: ABCD·четыре\n' > "$D/.claude/handoff/abcd.md"
+git -C "$D" add -A; git -C "$D" commit -qm h
+chk 4 "четыре буквы — отказ формой" "НЕ В КАНОННОЙ ФОРМЕ"
+
+# Двойник во второй и в третьей букве. До DF-60 омоглиф-гейт смотрел только первый
+# знак, и такие коды проходили, а в табе читались как «DC» и «DCT». Обязательная
+# подстрока — код латиницей из подсказки: написанное буквы не различает.
+D="$(mk hom3 feature/dc)"
+mkdir -p "$D/.claude/handoff"
+printf 'ветка: feature/dc\nимя: DС·двойник\n' > "$D/.claude/handoff/тема.md"
+git -C "$D" add -A; git -C "$D" commit -qm h
+chk 4 "кириллическая С второй в коде — омоглиф отвергнут" "латиницей это пишется «DC»"
+
+D="$(mk hom4 feature/dcl)"
+mkdir -p "$D/.claude/handoff"
+printf 'ветка: feature/dcl\nимя: Dс·двойник\n' > "$D/.claude/handoff/тема.md"
+git -C "$D" add -A; git -C "$D" commit -qm h
+chk 4 "строчная кириллическая с второй в коде — тоже омоглиф" "латиницей это пишется «Dc»"
+
+D="$(mk hom5 feature/dct)"
+mkdir -p "$D/.claude/handoff"
+printf 'ветка: feature/dct\nимя: DCТ·третья\n' > "$D/.claude/handoff/тема.md"
+git -C "$D" add -A; git -C "$D" commit -qm h
+chk 4 "кириллическая Т третьей в коде — омоглиф отвергнут" "латиницей это пишется «DCT»"
+
+echo
 echo "итог: ✅ $pass   ❌ $fail"
 [ "$fail" = 0 ]

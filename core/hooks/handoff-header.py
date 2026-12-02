@@ -66,8 +66,8 @@ def run():
                 f"(нет: {', '.join(miss)}).\n"
                 f"Допиши двумя строками НАД заголовком:\n"
                 f"  ветка: {br}\n"
-                f"  имя: <буква проекта>·<слаг задачи>\n"
-                "Карта букв и форма имени — derflow/_capture.md, глава «Расщепление сессии».")
+                f"  имя: <код проекта>·<слаг задачи>\n"
+                "Карта кодов и форма имени — derflow/_capture.md, глава «Расщепление сессии».")
         if os.environ.get("ZCODE_SESSION_ID"):
             print(json.dumps({"additionalContext": text}, ensure_ascii=False))
         elif os.environ.get("CLAUDE_PROJECT_DIR"):
