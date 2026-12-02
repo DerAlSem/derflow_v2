@@ -1,0 +1,25 @@
+---
+id: DF-66
+title: >-
+  Записать хук Stop харнесса в канон derflow, чтобы install.sh --check не видел
+  дрейф
+status: To Do
+assignee: []
+created_date: '2026-12-02T17:47:28Z'
+labels: []
+dependencies: []
+ordinal: 65000
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+Хук `python3 /Users/deralsem/dev/derharness/stop.py` (событие idle для харнесса derharness, DH-4, decision-7) владелец 02.12.2026 велел поставить везде: он вручную добавлен в `~/.claude/settings.json` и в `~/.zcode/cli/config.json` (резервные копии в `~/backups/derharness-hook-*`). `install.sh --check` теперь показывает дрейф claude-хуков, потому что эталон `hosts/claude/settings.json` о хуке не знает; а `install.sh` для ztui приводит записи derflow к `hosts/zcode/hooks.json` и может затереть чужую. Хук принадлежит derharness, не derflow: нужно решить, где он живёт в каноне.
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 Решено и записано, где канон хука харнесса: в hosts derflow или отдельным слоем; решение оформлено в decision
+- [ ] #2 `./install.sh --check` не показывает дрейф из-за хука; `./install.sh` не затирает запись хука в ~/.zcode/cli/config.json
+- [ ] #3 Хук Stop по-прежнему срабатывает в Claude Code и ZCode после раскладки (живой прогон, журнал харнесса)
+<!-- AC:END -->
