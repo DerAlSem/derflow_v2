@@ -133,8 +133,9 @@ fi
 hand="$(cd "$(dirname "$hand")" && pwd)/$(basename "$hand")"
 
 # Кириллица в имени файла — предупреждение, не отказ: git печатает не-ASCII имя
-# в кавычках, и `[ -f ]` на нём ложна. `backlog/` исключён (docflow: имя даёт
-# Backlog.md).
+# в кавычках, и `[ -f ]` на нём ложна. Дырку держит `-z` в гейте свежести
+# (03.12.2026, DF-63), предупреждение остаётся подстраховкой. `backlog/`
+# исключён (docflow: имя даёт Backlog.md).
 case "$hand" in
   "$dir"/backlog/*) latin_check=0 ;;
   *)                latin_check=1 ;;
@@ -165,17 +166,25 @@ if [ -z "$declared" ]; then
   echo "⚠️  в хендоффе нет строки «ветка:» — принадлежность не проверяется" >&2
 fi
 
-# Несвежий хендофф хуже отсутствующего. `-uall` и `core.quotePath=false`
-# обязательны — без них git схлопывает каталоги и печатает не-ASCII имена в
-# кавычках.
-newest="$(cd "$dir" && git -c core.quotePath=false status --porcelain -uall 2>/dev/null \
-          | cut -c4- \
-          | while IFS= read -r f; do [ -f "$f" ] && stat -f '%m' "$f"; done \
+# Несвежий хендофф хуже отсутствующего. `-uall` обязателен: без него git
+# схлопывает каталоги. Вывод — только `-z`: путь без кавычек, записи через NUL;
+# `core.quotePath=false` больше не спасает — git 2.54.0 печатает в кавычках путь
+# с пробелами, и гейт слеп на файлах задач Backlog (03.12.2026, DF-63). Запись —
+# `XY путь`; за переименованием (`R`/`C` в статусе) идёт путь-источник,
+# его пропускаем. Отказ называет и саму правку. `[[ ]]`, а не `case`: bash 3.2
+# внутри `$(...)` не разбирает `case … ;;` — ошибка при исполнении, `bash -n` молчит.
+newest="$(cd "$dir" && git status --porcelain -uall -z 2>/dev/null \
+          | while IFS= read -r -d '' f; do
+              if [[ "${f:0:2}" == *[RC]* ]]; then IFS= read -r -d '' src; fi
+              f="${f:3}"
+              [ -f "$f" ] && stat -f '%m %N' "$f"
+            done \
           | sort -rn | head -1 || true)"
-if [ -n "$newest" ] && [ "$newest" -gt "$(stat -f '%m' "$hand")" ]; then
+if [ -n "$newest" ] && [ "${newest%% *}" -gt "$(stat -f '%m' "$hand")" ]; then
   echo "⚠️  ХЕНДОФФ СТАРШЕ ПОСЛЕДНИХ ПРАВОК — обнови его до расщепления," >&2
   echo "    иначе свежая сессия начнёт с устаревшего состояния." >&2
   echo "    $hand" >&2
+  echo "    последняя правка: ${newest#* }" >&2
   exit 2
 fi
 
