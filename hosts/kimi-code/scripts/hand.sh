@@ -228,6 +228,30 @@ if [ "$latin" != "$code" ]; then
   exit 4
 fi
 
+# Код — из карты (DF-64, решение владельца 03.12.2026: отказ). Карта живёт в
+# каноне (derflow/_capture.md, «Карта кодов живёт ЗДЕСЬ») и читается на лету —
+# копия в скрипте разъехалась бы молча. Старые коды C·, S·, Л· и любой, которого
+# в карте нет, отказывают так же: традиции открывать старые хендоффы нет, а имя
+# назначает владелец. Нет файла карты или в нём ни одного кода — гейт молчит
+# с предупреждением: своя поломка не должна запирать расщепление.
+# HAND_CAPTURE_MAP — подмена пути карты (стенд hand-bite.sh).
+capmap="${HAND_CAPTURE_MAP:-$HOME/.claude/skills/derflow/_capture.md}"
+mapcodes=""
+if [ -r "$capmap" ]; then
+  mapcodes="$(awk '/Карта кодов живёт ЗДЕСЬ/{on=1} on&&/^  Код — /{exit} on' "$capmap" \
+    | LC_ALL=C grep -oE '`[A-Za-z]{1,3}` [A-Za-z]' | cut -d'`' -f2 || true)"
+fi
+if [ "$code" = "?" ]; then
+  :  # аварийное имя фолбэка («?·…»): строки «имя:» нет, предупреждение уже выше
+elif [ -z "$mapcodes" ]; then
+  echo "⚠️ карта кодов не прочитана ($capmap) — код «${code}» не сверен" >&2
+elif ! printf '%s\n' "$mapcodes" | grep -qxF -- "$code"; then
+  echo "❌ КОДА НЕТ В КАРТЕ: «${code}» (имя «${sess}»)" >&2
+  echo "   карта кодов — derflow/_capture.md; код проекта назначает владелец." >&2
+  echo "   спроси его, какой код у этого проекта, впиши в «имя:» и позови снова: $hand" >&2
+  exit 4
+fi
+
 kimi_bin="$HOME/.kimi-code/bin/kimi"
 [ -x "$kimi_bin" ] || { echo "❌ нет бинаря kimi: $kimi_bin" >&2
   echo "   ставится: curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash" >&2

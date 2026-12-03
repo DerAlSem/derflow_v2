@@ -140,6 +140,8 @@
 # напечатанная строка называет тот чекаут, который реально проверен.
 HERE="$(cd -P "$(dirname "$0")" && pwd)"      # физический core/scripts: ~/.claude/scripts — симлинк
 H="${HAND:-$HERE/hand.sh}"
+# DF-64: карта кодов — канон репо рядом со стендом, а не живая копия сессии.
+export HAND_CAPTURE_MAP="${HAND_CAPTURE_MAP:-$HERE/../skills/derflow/_capture.md}"
 # 🔴 Статическая половина укуса про файл (24.11.2026, ревью DF-21). Стенд читает
 # свой текст: КАЖДЫЙ запуск интерпретатора идёт через "$H" либо читает программу
 # из stdin (`python3 -`). Сравнить переменную с её же определением — тавтология:
@@ -345,7 +347,7 @@ chk 0 "явный файл без «ветка:» — предупреждени
 
 D="$(mk gr4 main)"
 mkdir -p "$D/handoff"
-printf 'ветка: main\nимя: C·единственный\n' > "$D/handoff/тема.md"
+printf 'ветка: main\nимя: DF·единственный\n' > "$D/handoff/тема.md"
 git -C "$D" add -A; git -C "$D" commit -qm h
 chk 0 "один хендофф на стволе — проезжает" "handoff/тема.md"
 
@@ -356,14 +358,14 @@ chk 0 "один хендофф на стволе — проезжает" "handof
 # фикстур не трогать: их иголки — подстроки, суффикс их не ломает.
 D="$(mk gr5 feature/tab-name)"
 mkdir -p "$D/.claude/handoff"
-UN="C·имена-${ROOT##*.}"
+UN="DF·имена-${ROOT##*.}"
 printf 'ветка: feature/tab-name\nимя: %s\n' "$UN" > "$D/.claude/handoff/tab-name.md"
 git -C "$D" add -A; git -C "$D" commit -qm h
 chk 0 "промпт НЕСЁТ имя — иначе автоимя сессии одинаково у всех" "промпт:  $UN — прочитай"
 
 D="$(mk gr6 feature/tab-name2)"
 mkdir -p "$D/.claude/handoff"
-printf 'ветка: feature/tab-name2\nимя: C·латиница\n' > "$D/.claude/handoff/tab-name.md"
+printf 'ветка: feature/tab-name2\nимя: DF·латиница\n' > "$D/.claude/handoff/tab-name.md"
 git -C "$D" add -A; git -C "$D" commit -qm h
 # Положительная половина — с 24.11.2026 (DF-21): на молчащей заглушке укус был
 # зелёным даром.
@@ -371,7 +373,7 @@ chk 0 "ЛАТИНСКОЕ имя файла — предупреждения б�
 
 D="$(mk gr7 feature/tab-name3)"
 mkdir -p "$D/.claude/handoff"
-printf 'ветка: feature/tab-name3\nимя: C·кириллица\n' > "$D/.claude/handoff/имя-файла.md"
+printf 'ветка: feature/tab-name3\nимя: DF·кириллица\n' > "$D/.claude/handoff/имя-файла.md"
 git -C "$D" add -A; git -C "$D" commit -qm h
 chk 0 "КИРИЛЛИЧЕСКОЕ имя файла — предупреждение, но не отказ" "не в латинице"
 
@@ -414,14 +416,32 @@ printf 'ветка: feature/h\nимя: Т·раскатка\n' > "$D/.claude/han
 git -C "$D" add -A; git -C "$D" commit -qm h
 chk 4 "кириллическая Т отвергнута: в табе она неотличима от латинской T" "неотличим"
 
-# 🔴 Пара, без которой первый укус зелен и на «отвергай всю кириллицу». Л —
-# законная буква карты (muzloto), латинского двойника у неё нет, и запрет,
-# накрывший бы её, сломал бы живой проект.
+# 🔴 Л — прежний код muzloto, до 02.12.2026 проезжал как «кириллица без двойника».
+# С DF-64 (03.12.2026) карта кодов решает: Л в карте больше нет — отказ той же
+# кодом 4, но не омоглифом: подсказка «кода нет в карте», а не «неотличим».
 D="$(mk hom2 feature/l)"
 mkdir -p "$D/.claude/handoff"
 printf 'ветка: feature/l\nимя: Л·лото\n' > "$D/.claude/handoff/тема.md"
 git -C "$D" add -A; git -C "$D" commit -qm h
-chk 0 "…а Л проезжает: двойника у неё нет, и muzloto живёт под ней" "имя:     Л·лото"
+chk 4 "Л не в карте — отказ «кода нет в карте», не омоглиф" "КОДА НЕТ В КАРТЕ"
+
+# DF-64: код не из карты отказывает — и прежний C· (код свободен; S· теперь signage — в карте, проезжает; коды перешли
+# к другим проектам 02.12.2026). Положительная пара — DF· из карты — едет рядом
+# выше (хендофф «один на стволе»), заглушке «отказывай всё» она красна.
+for oldcode in C E; do
+  D="$(mk old$oldcode feature/old$oldcode)"
+  mkdir -p "$D/.claude/handoff"
+  printf 'ветка: feature/old%s\nимя: %s·старый\n' "$oldcode" "$oldcode" > "$D/.claude/handoff/тема.md"
+  git -C "$D" add -A; git -C "$D" commit -qm h
+  chk 4 "код ${oldcode}· свободен в карте — отказ" "КОДА НЕТ В КАРТЕ"
+done
+
+# Карты нет — гейт молчит с предупреждением: своя поломка не запирает сплит.
+D="$(mk nomap feature/nomap)"
+mkdir -p "$D/.claude/handoff"
+printf 'ветка: feature/nomap\nимя: Q·без-карты\n' > "$D/.claude/handoff/тема.md"
+git -C "$D" add -A; git -C "$D" commit -qm h
+HAND_CAPTURE_MAP=/nonexistent/map.md chk 0 "карты нет — предупреждение, не отказ" "карта кодов не прочитана"
 
 echo
 echo "=== имя таба: код из 1–3 букв — из двух и трёх букв едут, четыре буквы и двойник позади первой нет ==="
