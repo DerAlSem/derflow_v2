@@ -1,9 +1,11 @@
 ---
 id: DF-65
 title: 'stale-root.py: ветка без upstream даёт «?» и ложное 🔴 «чекаут грязный»'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@main'
 created_date: '2026-12-02T17:47:25Z'
+updated_date: '2026-12-03T16:11:50Z'
 labels: []
 dependencies: []
 ordinal: 64000
