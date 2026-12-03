@@ -112,9 +112,15 @@ def main():
         root = os.path.dirname(common)
         dirt = root_dirt(root, common)
         if dirt:
+            if os.path.isfile(os.path.join(root, ".claude", "readonly-root")):
+                tail = (". Корень только для чтения: разобрать или сказать "
+                        "владельцу; свою работу — в ворктри.")
+            else:  # репо не объявил маркер: корень правят вживую (DF-62)
+                tail = (". Корень этого репо не объявлен только для чтения: "
+                        "проверь, не правит ли его параллельная сессия, "
+                        "прежде чем счесть грязь чужой.")
             out.append(f"🔴 основной чекаут {os.path.basename(root)} грязный — "
-                       + "; ".join(dirt) + ". Корень только для чтения: разобрать "
-                       "или сказать владельцу; свою работу — в ворктри.")
+                       + "; ".join(dirt) + tail)
     if os.path.realpath(gd) != common:
         return out  # ворктри: его HEAD — чужая работа
     if git("symbolic-ref", "-q", "HEAD", cwd=top)[0] == 0:

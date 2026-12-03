@@ -23,7 +23,9 @@ HOOK = os.environ.get("STALE_ROOT") or os.path.join(SC, "stale-root.py")
 PY = sys.executable
 ID = ["-c", "user.name=t", "-c", "user.email=t@t"]   # фикстура коммитит без личности владельца
 RED = "🔴 основной чекаут"
-TAIL = ". Корень только для чтения: разобрать или сказать владельцу; свою работу — в ворктри."
+TAIL = (". Корень этого репо не объявлен только для чтения: проверь, не правит ли его "
+        "параллельная сессия, прежде чем счесть грязь чужой.")
+TAIL_RO = ". Корень только для чтения: разобрать или сказать владельцу; свою работу — в ворктри."
 ok = True
 
 
@@ -82,6 +84,14 @@ try:
     out = hook(N)
     mark("без remote, правка — 🔴 только про правку",
          out == red("noremote", "правок 1"), out)
+
+    # --- DF-62: «только для чтения» — только у репо с маркером ------------------
+    os.makedirs(os.path.join(N, ".claude"))
+    open(os.path.join(N, ".claude", "readonly-root"), "w").write("")
+    out = hook(N)
+    mark("маркер readonly-root — хвост «только для чтения»",
+         out.endswith(TAIL_RO) and "не объявлен" not in out, out)
+    shutil.rmtree(os.path.join(N, ".claude"))
 
     # --- DF-68: замок у закрытой задачи (закрыли мимо bl-done.sh) ---------------
     O = os.path.join(tmp, "orphan")
