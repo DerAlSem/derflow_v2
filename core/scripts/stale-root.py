@@ -40,10 +40,13 @@ def root_dirt(root, common):
     out = []
     if git("symbolic-ref", "-q", "HEAD", cwd=root)[0] == 0:
         b = git("rev-parse", "--abbrev-ref", "HEAD", cwd=root)[1]
+        # без upstream (репозиторий без remote — derharness, 02.12.2026) счёта нет:
+        # «?» здесь давал ложную строку при чистом дереве (DF-65), строка не пишется
         rc, lr, _ = git("rev-list", "--left-right", "--count", "@{u}...HEAD", cwd=root)
-        behind, ahead = (lr.split() + ["0", "0"])[:2] if rc == 0 else ("?", "?")
-        if ahead != "0" or behind != "0":
-            out.append(f"на ветке {b}: непушенных {ahead}, отстаёт на {behind}")
+        if rc == 0:
+            behind, ahead = (lr.split() + ["0", "0"])[:2]
+            if ahead != "0" or behind != "0":
+                out.append(f"на ветке {b}: непушенных {ahead}, отстаёт на {behind}")
     _, mod, _ = git("status", "--porcelain", "--untracked-files=no", cwd=root)
     if mod:
         out.append(f"правок {len(mod.splitlines())}")
