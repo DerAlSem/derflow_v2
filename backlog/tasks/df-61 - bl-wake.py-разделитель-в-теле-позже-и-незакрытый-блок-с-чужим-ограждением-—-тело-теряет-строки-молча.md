@@ -3,10 +3,11 @@ id: DF-61
 title: >-
   bl-wake.py: разделитель в теле позже и незакрытый блок с чужим ограждением —
   тело теряет строки молча
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@main'
 created_date: '2026-12-02T04:39:15Z'
-updated_date: '2026-12-03T14:35:09Z'
+updated_date: '2026-12-03T14:59:07Z'
 labels: []
 dependencies:
   - DF-59
