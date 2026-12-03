@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-02T17:47:28Z'
-updated_date: '2026-12-03T20:07:36Z'
+updated_date: '2026-12-03T20:09:46Z'
 labels: []
 dependencies: []
 ordinal: 65000
@@ -21,7 +21,7 @@ ordinal: 65000
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [x] #1 Решено и записано, где канон хука харнесса: в hosts derflow или отдельным слоем; решение оформлено в decision
-- [ ] #2 `./install.sh --check` не показывает дрейф из-за хука; `./install.sh` не затирает запись хука в ~/.zcode/cli/config.json
+- [x] #2 `./install.sh --check` не показывает дрейф из-за хука; `./install.sh` не затирает запись хука в ~/.zcode/cli/config.json
 - [ ] #3 Хук Stop по-прежнему срабатывает в Claude Code и ZCode после раскладки (живой прогон, журнал харнесса)
 <!-- AC:END -->
 
@@ -29,4 +29,6 @@ ordinal: 65000
 
 <!-- SECTION:NOTES:BEGIN -->
 03.12.2026: решение владельца — вариант (а), хук Stop в хостах derflow; decision-3. AC2/AC3 (правка hosts/claude/settings.json, hosts/zcode/hooks.json, ./install.sh, живой прогон Stop) — по слову владельца.
+
+03.12.2026: хук — обёртка core/hooks/harness-stop.py (ставит ~/.claude/hooks → симлинк на core/hooks), запись в hosts/claude/settings.json и в слот Stop hosts/zcode/hooks.json (zcode-hooks.py не принимает в эталон скрипт вне каталогов install.sh и один слот на matcher). Живой ~/.claude/settings.json поправлен руками (бэкап ~/backups/settings.json.df66), ./install.sh прогнан, чужую запись type=process в ~/.zcode/cli/config.json снял вручную (бэкап ~/backups/zcode-config.json.df66, bak install.sh рядом). --check: дрейфа нет. AC3: обёртка пишет idle в журнал на изолированном HARNESS_HOME (seq 2, type idle); прогон в настоящих сессиях Claude Code/ZCode с задачей харнесса не делался.
 <!-- SECTION:NOTES:END -->

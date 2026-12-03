@@ -113,6 +113,11 @@
               "type": "command",
               "command": "$HOME/.claude/hooks/openspec-reap-gate.sh",
               "timeout": 10
+            },
+            {
+              "type": "command",
+              "command": "$HOME/.claude/hooks/harness-stop.py",
+              "timeout": 5
             }
           ]
         }
