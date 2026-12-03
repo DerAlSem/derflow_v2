@@ -21,7 +21,11 @@ cat > "$bin/backlog" <<'STUB'
 echo "stub: backlog $*" >> "${STUB_LOG:-/dev/null}"
 if [ "$1 $2" = "task view" ]; then
   case "$3" in *GONE*|.|..) echo "task not found" >&2; exit 1 ;; esac
-  printf '{"task":{"id":"DF-%s"}}\n' "${3#DF-}"
+  case "$3" in
+    *DONE*) printf '{"task":{"id":"DF-%s","status":"Done","archived":false}}\n' "${3#DF-}" ;;
+    *ARCH*) printf '{"task":{"id":"DF-%s","status":"To Do","archived":true}}\n' "${3#DF-}" ;;
+    *) printf '{"task":{"id":"DF-%s","status":"In Progress","archived":false}}\n' "${3#DF-}" ;;
+  esac
 else
   echo "ok"
 fi
@@ -268,5 +272,27 @@ else
   ok "GONE14: drop без задачи отказал"
 fi
 [ ! -e "$locks"/*GONE14* ] 2>/dev/null && ok "GONE14: замка нет" || bad "GONE14: остался замок"
+
+# AC DF-68: осиротевший замок (задача Done или в архиве) виден в who и снимается sweep;
+# живой замок, замок без ответа CLI и сосед не тронуты. Закрытие мимо bl-done.sh (DF-61).
+run "$repo" -- take DF-LIVE68 alice >/dev/null
+run "$repo" -- take DF-DONE68 bob >/dev/null
+run "$repo" -- take DF-ARCH68 carol >/dev/null
+mkdir -p "$locks/DF-GONE68"; printf 'who: old\nsince: 1\n' > "$locks/DF-GONE68/owner"
+w68="$(run "$repo" -- who)"
+grep -q "DF-DONE68 .*осиротел" <<<"$w68" && ok "who: Done-замок помечен" || bad "who: Done-замок не помечен"
+grep -q "DF-ARCH68 .*осиротел" <<<"$w68" && ok "who: замок архивной помечен" || bad "who: архивный не помечен"
+grep -q "DF-LIVE68 .*осиротел" <<<"$w68" && bad "who: живой помечен сиротой" || ok "who: живой не помечен"
+grep -q "DF-GONE68 .*осиротел" <<<"$w68" && bad "who: замок без задачи помечен" || ok "who: замок без задачи не помечен"
+if run "$repo" -- sweep LIVE68 >/dev/null 2>&1; then bad "sweep ID живой: прошёл"; else ok "sweep ID живой: отказ"; fi
+[ -f "$locks/DF-LIVE68/owner" ] && ok "sweep ID живой: замок цел" || bad "sweep ID живой: замок снят"
+run "$repo" -- sweep DONE68 >/dev/null && [ ! -e "$locks/DF-DONE68" ] && [ -f "$locks/DF-ARCH68/owner" ] \
+  && ok "sweep ID: снят один названный" || bad "sweep ID: снят не тот или не снят"
+run "$repo" -- sweep >/dev/null
+[ ! -e "$locks/DF-ARCH68" ] && [ -f "$locks/DF-LIVE68/owner" ] && [ -f "$locks/DF-GONE68/owner" ] \
+  && ok "sweep: сирота снят, живой и без задачи целы" || bad "sweep: набор замков не тот"
+sw="$(run "$repo" -- sweep)"; rc=$?
+[ "$rc" -eq 0 ] && [ -z "$sw" ] && ok "sweep без сирот: тихо, код 0" || bad "sweep без сирот: «$sw» код $rc"
+run "$repo" -- release LIVE68; rm -rf "${locks:?}/DF-GONE68"
 
 [ "$fail" -eq 0 ] && echo "все тесты зелёные" || { echo "есть красные"; exit 1; }

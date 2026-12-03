@@ -32,6 +32,20 @@ def emit(text):
         print(text)
 
 
+def task_done(root, tid):
+    """Задача замка закрыта мимо bl-done.sh: в файле Done, а замок жив (DF-68). Файла нет —
+    не сирота: статуса не знаем."""
+    import glob
+    for f in glob.glob(os.path.join(root, "backlog", "tasks", tid.lower() + " - *.md")):
+        try:
+            head = open(f, encoding="utf-8").read(600)
+        except OSError:
+            continue
+        if re.search(r"^status: Done\s*$", head, re.M):
+            return True
+    return False
+
+
 def root_dirt(root, common):
     """Грязь основного чекаута — то, что уборка GM-432 нашла руками (14.10.2026):
     корень на ветке с непушенными коммитами и отставанием, правки, задачи Backlog
@@ -58,6 +72,7 @@ def root_dirt(root, common):
                    + (f" и ещё {len(ids) - 6}" if len(ids) > 6 else ""))
     locks = os.path.join(common, "bl-locks")
     stale = []
+    orphans = []
     for d in sorted(os.listdir(locks)) if os.path.isdir(locks) else []:
         try:
             own = open(os.path.join(locks, d, "owner")).read()
@@ -65,9 +80,14 @@ def root_dirt(root, common):
             who = re.search(r"^who: (.*)", own, re.M).group(1)
         except Exception:
             continue
+        if task_done(root, d):
+            orphans.append(d)
+            continue
         h = (time.time() - since) / 3600
         if h >= LOCK_STALE_H:
             stale.append(f"{d} ({who}, {h:.0f} ч)")
+    if orphans:
+        out.append(f"осиротевшие замки (задача Done): {', '.join(orphans[:6])} — bl-lock.sh sweep")
     if stale:
         out.append(f"замки старше {LOCK_STALE_H} ч: {', '.join(stale[:5])}")
     return out

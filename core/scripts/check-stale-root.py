@@ -16,7 +16,7 @@
 Фикстуры — во временном каталоге: репозиторий без remote и клон от bare
 со вторым клоном, который двигает origin/main.
 """
-import json, os, shutil, subprocess, sys, tempfile
+import json, os, shutil, subprocess, sys, tempfile, time
 
 SC = os.path.dirname(os.path.realpath(__file__))
 HOOK = os.environ.get("STALE_ROOT") or os.path.join(SC, "stale-root.py")
@@ -82,6 +82,26 @@ try:
     out = hook(N)
     mark("без remote, правка — 🔴 только про правку",
          out == red("noremote", "правок 1"), out)
+
+    # --- DF-68: замок у закрытой задачи (закрыли мимо bl-done.sh) ---------------
+    O = os.path.join(tmp, "orphan")
+    g0("init", "-q", "-b", "main", O)
+    os.makedirs(os.path.join(O, "backlog", "tasks"))
+    for tid, st in (("DF-7", "Done"), ("DF-8", "In Progress")):
+        open(os.path.join(O, "backlog", "tasks", f"{tid.lower()} - задача.md"), "w",
+             encoding="utf-8").write(f"---\nid: {tid}\ntitle: x\nstatus: {st}\n---\n")
+    g(O, "add", "backlog")
+    g(O, "commit", "-q", "-m", "tasks")
+    for tid in ("DF-7", "DF-8"):
+        os.makedirs(os.path.join(O, ".git", "bl-locks", tid))
+        open(os.path.join(O, ".git", "bl-locks", tid, "owner"), "w").write(
+            f"who: main\nbranch: main\nsince: {int(time.time())}\n")
+    out = hook(O)
+    mark("замок у Done-задачи — строка «осиротевшие», живой замок молчит",
+         out == red("orphan", "осиротевшие замки (задача Done): DF-7 — bl-lock.sh sweep"), out)
+    shutil.rmtree(os.path.join(O, ".git", "bl-locks", "DF-7"))
+    out = hook(O)
+    mark("после снятия замка Done-задачи — молчит", out == "", out)
 
     # --- с upstream: счёт и строка прежние ------------------------------------
     R = os.path.join(tmp, "remote.git")

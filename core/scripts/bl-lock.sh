@@ -4,6 +4,7 @@
 #   bl-lock.sh take <ID> [кто]   взять: замок + In Progress + исполнитель
 #   bl-lock.sh who               кто что держит (и сколько)
 #   bl-lock.sh drop <ID>         бросить недоделанное: To Do + снять замок
+#   bl-lock.sh sweep [ID]        снять осиротевшие замки (задача Done или в архиве)
 #
 # Замок — каталог в ОБЩЕМ git-каталоге (`git rev-parse --git-common-dir`).
 # Его видят все ворктри репозитория сразу, он не коммитится и не едет с
@@ -46,6 +47,17 @@ case "${1:-who}" in
     esac ;;
 esac
 
+# orphan <полный ID>: код 0, если задача закрыта (Done) или в архиве, а замок жив.
+# Закрытие мимо bl-done.sh (backlog task edit -s Done) замок не снимает — даш держит
+# такую задачу в In Progress (DF-61, 03.12.2026). Нет ответа CLI или задачи нет — не
+# сирота: статуса не знаем, замок не трогаем.
+orphan() {
+  backlog task view "$1" --json 2>/dev/null | python3 -c '
+import json, sys
+t = json.load(sys.stdin)["task"]
+sys.exit(0 if t.get("status") == "Done" or t.get("archived") else 1)' 2>/dev/null
+}
+
 age() {  # секунды → «3ч 12м»
   local s=$(( $(date +%s) - $1 ))
   printf '%dч %02dм' $((s / 3600)) $((s % 3600 / 60))
@@ -87,7 +99,9 @@ case "${1:-who}" in
       w="$(sed -n 's/^who: //p' "$d/owner")"
       b="$(sed -n 's/^branch: //p' "$d/owner")"
       t="$(sed -n 's/^since: //p' "$d/owner")"
-      echo "$id · $w · $b · $(age "$t")"
+      line="$id · $w · $b · $([ -n "$t" ] && age "$t" || echo "?")"
+      if orphan "$id"; then line="$line · осиротел: задача закрыта — bl-lock.sh sweep $id"; fi
+      echo "$line"
       n=$((n + 1))
     done
     # if-форма: [ ... ] && echo при n>0 возвращала 1 — who с замками
@@ -99,8 +113,26 @@ case "${1:-who}" in
     rm -rf "${locks:?}/$id"
     echo "↩ $id возвращена в To Do, замок снят"
     ;;
+  sweep)
+    if [ -n "${2:-}" ]; then
+      want="$(full_id "$2" 2>/dev/null || printf '%s' "$2")"
+      [ -f "$locks/$want/owner" ] || { echo "замка $want нет" >&2; exit 1; }
+      orphan "$want" || { echo "$want не осиротел: задача не закрыта — bl-lock.sh drop $want" >&2; exit 1; }
+    else
+      want=""
+    fi
+    for d in "$locks"/*/; do
+      [ -f "$d/owner" ] || continue
+      id="$(basename "$d")"
+      [ -z "$want" ] || [ "$id" = "$want" ] || continue
+      if orphan "$id"; then
+        rm -rf "${locks:?}/${id:?}"
+        echo "снят осиротевший замок $id"
+      fi
+    done
+    ;;
   release)  # только для bl-done.sh
     rm -rf "${locks:?}/${id:?}"
     ;;
-  *) echo "bl-lock.sh take|who|drop" >&2; exit 1 ;;
+  *) echo "bl-lock.sh take|who|drop|sweep" >&2; exit 1 ;;
 esac
