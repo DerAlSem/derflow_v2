@@ -1082,13 +1082,22 @@ def wake():
     today = datetime.now().date()
     now = time.time()
     items, stale, watching, receipts = [], False, False, []
+    # DF-67 (слово владельца 03.12.2026, вариант А): хук старта говорит только
+    # о том, на чём сессия может действовать из своего каталога. Чужие созревшие
+    # строки молчат — их отдаёт `waiting.py list` по запросу. Квитанция чужой
+    # строки НЕ трогается ни в ту, ни в другую сторону: сессия соседнего
+    # проекта не печатала её и не вправе ни записать, ни снести.
+    here = here_box()
     for row in scan():
         c = cache_of(row)
         kinds = reasons(row, c, today, now)
         printed = bool(kinds) and unacked(row, kinds)
-        if printed:
+        if printed and not close_to(row, here):
+            printed = None  # чужая: не печатаем и квитанцию не трогаем
+        elif printed:
             items.append((row, kinds, c))
-        receipts.append((row, kinds if printed else None))
+        if printed is not None:
+            receipts.append((row, kinds if printed else None))
         if probeable(row):
             watching = True
             ts = (c or {}).get("last_run_at_ts")
@@ -1128,35 +1137,17 @@ def wake():
     lines = ["РЕЕСТР НЕ-СЕЙЧАС-РАБОТЫ — дельта на старте сессии."]
     if broken:
         lines.append(f"🔴 реестр молчит: {broken}")
-    # ПОРЯДОК, а не отбор. Дельта глобальна по построению — хук в
-    # ~/.claude/settings.json стартует в любом проекте, — и это верно: строка
-    # ждёт СОБЫТИЯ, а не твоего захода в её каталог. Спрятать чужое значило бы
-    # вернуть ровно ту потерю, против которой реестр и заведён. Но шесть
-    # созревших строк чужих репозиториев в каждой сессии — налог на внимание, и
-    # платится он порядком дешевле, чем слепотой.
-    here = here_box()
-    near, far = [], []
-    for it in items:
-        (near if close_to(it[0], here) else far).append(it)
-    # Заголовки печатаются, только когда есть что различать: над единственной
-    # группой заголовок не добавляет ни бита, а дельта стоит токенов на каждом
-    # старте любой сессии. Молчаливая перестановка при этом хуже отсутствия
-    # порядка — читатель не знает, почему список такой, и примет верх за всё.
-    if near and far:
-        # near немыслим без here: close_to() при here=None всегда False.
-        groups = [(f"  — этот репозиторий: {here.repo.name} —", near),
-                  ("  — другие ящики —", far)]
-    elif far:
-        groups = [("  — здесь созревшего нет; другие ящики —", far)]
-    else:
-        groups = [(None, near)]
-    for head, group in groups:
-        if head:
-            lines.append(head)
-        for row, kinds, c in sorted(group, key=lambda it: sort_key(it[0])):
-            lines.append(f"  {row.id}  {field_or(row, 'title', '(без title)')}")
-            for kind, key in kinds:
-                lines.append(f"      • {why_line(kind, key, row, c)}")
+    # Отбор по каталогу сессии (DF-67): печатаются только строки её ящика и те,
+    # чей entry указывает сюда (close_to). Раньше было иначе — порядок, не отбор:
+    # «спрятать чужое значило бы вернуть потерю, против которой реестр заведён».
+    # Живой случай 02.12.2026 это опроверг: сессия derharness получила дельту
+    # трёх чужих ящиков и вынесла её владельцу не по теме. Потеря закрыта иначе:
+    # строка созрела — её видит сессия своего репозитория и запрос «что в
+    # отложке» (`waiting.py list`).
+    for row, kinds, c in sorted(items, key=lambda it: sort_key(it[0])):
+        lines.append(f"  {row.id}  {field_or(row, 'title', '(без title)')}")
+        for kind, key in kinds:
+            lines.append(f"      • {why_line(kind, key, row, c)}")
     lines.append("Это лежит в контексте, а НЕ на экране человека: назови дельту "
                  "вслух своими словами. Неназванная созревшая строка потеряна.")
     lines.append("`ack`, `taken` и `done` зовутся ТОЛЬКО по прямой просьбе "
