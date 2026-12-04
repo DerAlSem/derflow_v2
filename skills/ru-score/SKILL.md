@@ -1,5 +1,6 @@
 ---
 name: ru-score
+disable-model-invocation: true
 description: >
   Score Russian text 0.0–10.0 across five dimensions: typography, clean language, grammar,
   structure, precision for the reader. Triggers: оцени текст, ru-score, оценка качества

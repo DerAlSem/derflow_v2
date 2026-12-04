@@ -1,5 +1,6 @@
 ---
 name: ru-check
+disable-model-invocation: true
 description: >
   Full Russian text quality check against the whole corpus. Triggers: вычитай, вычитай через
   ru-text, прогони ru-text, проверь текст по ru-text, ru-check, полная вычитка. Use when the

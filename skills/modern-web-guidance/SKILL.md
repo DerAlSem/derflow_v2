@@ -1,5 +1,6 @@
 ---
 name: modern-web-guidance
+disable-model-invocation: true
 description: "Актуальные нативные веб-API и фолбэки для HTML/CSS/клиентского JS (Google Chrome, MDN). Вызывай ДО написания веб-UI-кода: диалоги/popover, формы и валидация, тёмная тема, контейнерные запросы, view transitions, scroll-анимации, доступность, CWV, безопасность, даты/часовые пояса. НЕ для бэкенда, инфры и тулинга."
 ---
 

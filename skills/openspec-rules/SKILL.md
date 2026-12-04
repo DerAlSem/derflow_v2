@@ -1,5 +1,6 @@
 ---
 name: openspec-rules
+disable-model-invocation: true
 description: Use when working in a project with `openspec/`, authoring or implementing a change, validating proposal.md, design.md, tasks.md, or spec.md, archiving completed work, or applying the OpenSpec-first rule to a bug. The format-and-lifecycle reference behind derflow's Lane C.
 license: MIT
 ---

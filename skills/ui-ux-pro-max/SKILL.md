@@ -1,5 +1,6 @@
 ---
 name: ui-ux-pro-max
+disable-model-invocation: true
 description: Design intelligence catalog for web and mobile — 50+ styles, 97 color palettes, 57 font pairings, 99 UX guidelines, 25 chart types across 9 stacks. Searchable Python database with priority-based recommendations. Use when choosing color palettes/typography, reviewing code for UX issues, building landing pages/dashboards, or implementing accessibility requirements. Triggers on "какие цвета выбрать", "шрифт под spa/wellness", "стиль для лендинга", "WCAG checklist".
 license: MIT
 compatibility: opencode
