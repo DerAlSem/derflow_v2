@@ -9,6 +9,7 @@
       "Bash(ssh dell-lan:*)",
       "Bash(ssh dell-win:*)"
     ],
+    "deny": ["SendFeedback"],
     "defaultMode": "auto"
   },
   "model": "sonnet",
