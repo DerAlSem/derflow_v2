@@ -6,7 +6,7 @@ title: >-
 status: Backlog
 assignee: []
 created_date: '2026-11-28T15:20:08Z'
-updated_date: '2026-12-04T04:04:41Z'
+updated_date: '2026-12-04T04:07:45Z'
 labels: []
 dependencies:
   - DF-43
@@ -60,4 +60,6 @@ ordinal: 45000
 **Не замерено:** время владельца на ревью до/после; «после» — через неделю после ужатия тем же инструментом; доля глобального CLAUDE.md в статике отдельно (cacheread-mix даёт статику целиком). Окно включает всплеск 29–30.11 (≈ $1 900 в день) — медиана контекста от него не очищена.
 
 04.12.2026 МСК, разбор «хуки/вложения» 45.5% (cacheread-mix --dump, 7 дней). Сами хуки — 5.07% входа: waiting.py 3.34% (снято DF-44.1), run-hook.cmd 0.61% (вводка superpowers, чужой плагин), bl-wake.py 0.61%, per-prompt git-line/context-meter/sha-watch/canon-drift 0.36% всего — рычага нет. Остальное — вложения: prompt_snapshot 21.3% (вероятный артефакт замера: снимок промпта в транскрипте, не обязательно уходит в запрос каждый ход — НЕ проверено), instructions (CLAUDE.md) 7.8%, skill_listing 6.1% (≈30 КБ на сессию: свои 14.9 КБ, anthropic-skills 10.3 КБ, superpowers 2.9 КБ), deferred_tools 1.3%, agent_listing 1.2%, mcp_instructions 0.7%. Реальные рычаги: список скиллов (решение владельца — anthropic-skills для Claude Code трогать нельзя по CLAUDE.md репо; описания своих скиллов — маршрутизация, нужен RED) и instructions.
+
+04.12.2026 МСК, prompt_snapshot (21.3% входа) — НЕ артефакт: это системный промпт + определения инструментов, уходят в каждый запрос. В живой интерактивной сессии 13 инструментов ≈ 113 КБ, из них Artifact 59.5 КБ (≈15k токенов, ~половина), SendFeedback 9.1, ScheduleWakeup 7.9, AskUserQuestion 7.5, Bash 5.8, Agent 5.7, ListAgents 3.5, Skill 3.3, ReportFindings 3.2 КБ. Artifact есть в 7 из 8 последних сессий; в `claude -p` его нет (интерактивная фича, приходит с флагами аккаунта, не из нашего конфига) — поэтому на стенде не воспроизводится. Рычаг: permissions.deny на инструмент — действует ли deny на Artifact, НЕ проверено; проверять в новой интерактивной сессии по prompt_snapshot в транскрипте.
 <!-- SECTION:NOTES:END -->
