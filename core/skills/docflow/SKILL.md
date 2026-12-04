@@ -1,6 +1,6 @@
 ---
 name: docflow
-description: Docs-first workflow for any repository that has backlog/config.yml (Backlog.md). Use for every development task there — feature, fix, diagnosis, "how does X work", "what's in progress", "what's pending/ripe", closing work, parking work for later. Replaces openspec and the waiting registry in such repos; derflow routes here.
+description: Docs-first workflow for any repository that has backlog/config.yml (Backlog.md). Use for every development task there — feature, fix, diagnosis, "how does X work", "what's in progress", "what's pending/ripe", closing work, parking work for later. Replaces the waiting registry in such repos; derflow routes here.
 ---
 
 # docflow — docs-first поверх Backlog.md
@@ -43,7 +43,7 @@ description: Docs-first workflow for any repository that has backlog/config.yml 
 ворктри» буквально (gmb_v2, GM-433).
 
 **2. Новая задача — это контракт ревью и дельта спеки.** Критерии приёмки
-(`--ac`) — то, чем в openspec был `specs/` заявки: что станет истинным.
+(`--ac`) — то, что станет истинным после задачи.
 Пишутся
 так, чтобы владелец проверял их, а не дифф построчно: наблюдаемое поведение,
 по одному факту на пункт. Задача больше, чем владелец отревьюит за ~15 минут,
@@ -76,7 +76,7 @@ Sonnet (`python-pro`, `frontend-developer`) с ТЗ «что, где, готов
 
 **7. Закрыть.** Влей критерии в доку capability — то, что теперь истинно, а
 не рассказ, как к этому шли. Формат доки прежний: `### Requirement:` с
-`#### Scenario:` (ДОЛЖНА / КОГДА / ТОГДА), как в перенесённых из openspec. Затем `~/.claude/scripts/bl-done.sh <ID>`. Доке
+`#### Scenario:` (ДОЛЖНА / КОГДА / ТОГДА), как в существующих доках. Затем `~/.claude/scripts/bl-done.sh <ID>`. Доке
 действительно нечего добавить → `--no-doc "<почему>"`. Коммит: задача, дока и
 код вместе.
 

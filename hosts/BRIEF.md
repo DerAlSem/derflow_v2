@@ -17,7 +17,7 @@ Backlog.md (скилл `docflow`), скрипты, хуки, агенты-исп
 core/            канон, один на все среды
   AGENTS.md      глобальные инструкции со слотами <!-- slot:имя --> … <!-- /slot -->
   skills/        derflow, docflow
-  scripts/ hooks/ schemas/ agents/
+  scripts/ hooks/ agents/
 skills/          скиллы-спутники (ru-text, copywriting, explore-code, …)
 hosts/<среда>/   только то, чем среда правда отличается
   slots/<имя>.md    подмена слота входного файла

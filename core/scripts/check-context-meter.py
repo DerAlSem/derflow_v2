@@ -423,12 +423,12 @@ cases = [
  ("две полосы, вторая Dx — СТРЕЛЯЕТ (не путать с D)",
   [turn("Lane B → сам — потому что", U), turn("Lane Dx · диагностика → x — потому что", U)], True),
  ("одна полоса — молчит",
-  [turn("Lane C → openspec — потому что", U)], False),
+  [turn("Lane C → docflow — потому что", U)], False),
  ("вторая полоса у САБАГЕНТА — молчит",
-  [turn("Lane C → openspec — потому что", U),
+  [turn("Lane C → docflow — потому что", U),
    turn("Lane B → сам — потому что", U, sidechain=True)], False),
  ("шаблон из tool_result не считается",
-  [turn("Lane C → openspec — потому что", U),
+  [turn("Lane C → docflow — потому что", U),
    json.dumps({"type":"user","message":{"content":[{"type":"tool_result",
      "content":"> **Lane `<id>` → `<agent/skill>` — потому что**"}]}}, ensure_ascii=False)], False),
  # 🔴 Составной анонс — ОДНО событие (28.11.2026, DF-36; решение владельца о
@@ -438,7 +438,7 @@ cases = [
  # `break` брал с записи первый анонс. Тот же код — в контракте ZCode, №30,
  # №31, №37.
  ("два анонса в одном ответе на старте, второй B — молчит",
-  [turn("Lane C → openspec — потому что\n\nLane B → сам — потому что", U)], False),
+  [turn("Lane C → docflow — потому что\n\nLane B → сам — потому что", U)], False),
  ("позже один ответ объявляет D и B — стреляет",
   [turn("Lane Dx → debugging — потому что", U),
    turn("Lane D · консультация → system-architect — потому что\n\nLane B → сам — потому что", U)], True),
@@ -564,7 +564,7 @@ try:
 
     # защёлка: второй вызов молчит
     sid = "t-latch"; unhook(sid)
-    recs = [turn("Lane Dx → x — потому что", U), turn("Lane C → openspec — потому что", U)]
+    recs = [turn("Lane Dx → x — потому что", U), turn("Lane C → docflow — потому что", U)]
     a, b = run(recs, sid), run(recs, sid)
     judge("защёлка: печатает один раз за сессию", SPEAK in a and b == "")
 
@@ -723,7 +723,7 @@ create trigger part_sequence_autofill after insert on part when new.sequence is 
 
     PAD = zturn("набивка" * 60_000, UZ)      # тяжёлая базовая запись, как в автономном прогоне
     def row(text, *more): return ("s", "assistant", "text", text, *more)
-    both = [zturn("Lane B → сам — потому что", UZ), zturn("Lane C → openspec — потому что", UZ)]
+    both = [zturn("Lane B → сам — потому что", UZ), zturn("Lane C → docflow — потому что", UZ)]
     # Элементы строки: что случилось, ряды базы, записи rollout (None — файла
     # нет), полоса печати, печатает ли.
     db_cases = [
@@ -736,7 +736,7 @@ create trigger part_sequence_autofill after insert on part when new.sequence is 
       [zturn("Lane B → сам — потому что", UZ)] + [PAD] * 6
       + [zturn("Lane Ops → x — потому что", UZ), zturn("что-то", LOUDZ)], "Ops", False),
      ("ротация: файла сессии в rollout нет — база видит оба, вторая C — печатает",
-      [row("Lane B → сам — потому что"), row("Lane C → openspec — потому что")], None, "C", True),
+      [row("Lane B → сам — потому что"), row("Lane C → docflow — потому что")], None, "C", True),
      # 🔴 Составной анонс — одно событие (решение владельца 28.11.2026): на
      # старте молчит, даже когда вторая строка не из STAY; позже печатает первую
      # не из STAY строку. Обе строки №4 — две текстовые части одного сообщения:
@@ -746,23 +746,23 @@ create trigger part_sequence_autofill after insert on part when new.sequence is 
        ("s", "assistant", "text", "Lane F → x — потому что", 0)],
       [zturn("что-то", LOUDZ)], None, False),
      ("позже одно сообщение объявляет D и B — печатает B",
-      [row("Lane C → openspec — потому что"),
+      [row("Lane C → docflow — потому что"),
        row("Lane D · консультация → x — потому что\n\nLane B → сам — потому что")], None, "B", True),
      ("рассуждение и часть инструмента при сообщении без анонса — не анонс: молчит, о пороге сказано",
       [row("Lane B → сам — потому что"),
-       ("s", "assistant", "reasoning", "Lane C → openspec — потому что"),
+       ("s", "assistant", "reasoning", "Lane C → docflow — потому что"),
        ("s", "assistant", "tool", "> **Lane `<id>` → `<agent/skill>` — потому что**", 1)],
       [zturn("что-то", LOUDZ)], None, False),
      ("анонс САБАГЕНТА — другая сессия в базе: молчит, о пороге сказано",
       [row("Lane B → сам — потому что"),
-       ("sub", "assistant", "text", "Lane C → openspec — потому что")],
+       ("sub", "assistant", "text", "Lane C → docflow — потому что")],
       [zturn("что-то", LOUDZ)], None, False),
      ("запасной путь: файл базы — не база, анонсы из хвоста — печатает", GARBAGE, both, "C", True),
      ("запасной путь: этой сессии в базе нет, анонсы из хвоста — печатает",
       [("other", "assistant", "text", "Lane Z → x — потому что")], both, "C", True),
      ("запасной путь: в базе нет таблиц, анонсы из хвоста — печатает", EMPTY, both, "C", True),
      ("позже одно сообщение объявляет C и F — печатает C, первую не из STAY",
-      [row("Lane B → сам — потому что"), row("Lane C → openspec — потому что"),
+      [row("Lane B → сам — потому что"), row("Lane C → docflow — потому что"),
        ("s", "assistant", "text", "Lane F → x — потому что", 1)], None, "C", True),
     ]
     for n, (name, rows, records, lane, speak) in enumerate(db_cases, 1):
@@ -855,11 +855,11 @@ create trigger part_sequence_autofill after insert on part when new.sequence is 
     stub = stub_text("`{lane}`")
     sid = "t-slot"; sids.append(sid); unhook(sid)
     out = run([turn("Lane B → сам — потому что", U), turn(stub, U),
-               turn("Lane C → openspec — потому что", U)], sid)
+               turn("Lane C → docflow — потому что", U)], sid)
     judge("заглушка не занимает второго события: B, заглушка, C — печатает C",
           want("C", ".claude/scripts/hand.sh") in out)
     out = zctx(run_db([row("Lane B → сам — потому что"), row(stub),
-                       row("Lane C → openspec — потому что")], None, "t-db-slot"))
+                       row("Lane C → docflow — потому что")], None, "t-db-slot"))
     judge("ZCode, база: заглушка не занимает второго события: B, заглушка, C — печатает C",
           want("C", ".zcode/scripts/hand.sh") in out)
     # Вторая половина предохранителя — настоящая полоса начинается с буквы, и
@@ -877,10 +877,10 @@ create trigger part_sequence_autofill after insert on part when new.sequence is 
     # неразборные половины; анонс в блоке рассуждения — держит фильтр типа блока.
     cases50 = [
      ("сырой U+2028 в тексте второго анонса — запись цела, стреляет",
-      [turn("Lane Dx → x — потому что", U), turn("Lane C → openspec — потому что\u2028ещё текст", U)], True),
+      [turn("Lane Dx → x — потому что", U), turn("Lane C → docflow — потому что\u2028ещё текст", U)], True),
      ("анонс в блоке рассуждения при записи ассистента — молчит",
       [turn("Lane Dx → x — потому что", U), json.dumps({"type": "assistant", "message": {"content": [
-         {"type": "thinking", "thinking": "…", "text": "Lane C → openspec — потому что"}]}})], False),
+         {"type": "thinking", "thinking": "…", "text": "Lane C → docflow — потому что"}]}})], False),
     ]
     for n, (name, recs, expect) in enumerate(cases50, 1):
         sid = f"t-df50-{n}"; sids.append(sid); unhook(sid)
@@ -916,13 +916,13 @@ create trigger part_sequence_autofill after insert on part when new.sequence is 
      ("у первого сообщения текст после рассуждения — порядок по времени сообщения: печатает C",
       [("s", "assistant", "reasoning", "думаю"),
        ("s", "assistant", "text", "Lane B → сам — потому что", 0),
-       row("Lane C → openspec — потому что")], None, "C", True),
+       row("Lane C → docflow — потому что")], None, "C", True),
      ("два сообщения в одну миллисекунду — порядок по sequence сообщения: печатает C",
-      [row("Lane C → openspec — потому что", 0, {"ms": 1, "tc": 5, "ps": 0}),
+      [row("Lane C → docflow — потому что", 0, {"ms": 1, "tc": 5, "ps": 0}),
        row("Lane B → сам — потому что", 1, {"ms": 0, "tc": 5, "ps": 1})], None, "C", True),
      ("запасной путь: запись querySource subagent в хвосте — не анонс: молчит, о пороге сказано",
       GARBAGE, [zturn("Lane B → сам — потому что", UZ),
-                json.dumps({"querySource": "subagent", "response": {"text": "Lane C → openspec — потому что"}}),
+                json.dumps({"querySource": "subagent", "response": {"text": "Lane C → docflow — потому что"}}),
                 zturn("что-то", LOUDZ)], None, False),
     ]
     for n, (name, rows, records, lane, speak) in enumerate(db_cases50, 1):

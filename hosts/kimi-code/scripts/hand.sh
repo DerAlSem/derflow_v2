@@ -72,30 +72,7 @@ else
   # Путь ключуется ЗАДАЧЕЙ, а не репозиторием. Порядок от уникального к общему.
   hand=""
   br="$(cd "$dir" && git rev-parse --abbrev-ref HEAD 2>/dev/null || true)"
-  # 1. заявка openspec — кандидат обязан сам объявить текущую ветку; объявили
-  #    НЕСКОЛЬКО — отказ со списком.
-  nopen=0
-  if [ -z "$hand" ] && [ -n "$br" ]; then
-    matches=""; nmatch=0
-    while IFS= read -r c; do
-      [ -f "$c" ] || continue
-      nopen=$((nopen + 1))
-      [ "$(declared_branch "$c")" = "$br" ] || continue
-      nmatch=$((nmatch + 1)); matches="${matches}${c}
-"
-    done < <(find "$dir/openspec/changes" -maxdepth 2 -name HANDOFF.md 2>/dev/null | sort)
-    if [ "$nmatch" -gt 1 ]; then
-      echo "❌ ХЕНДОФФОВ НА ВЕТКУ «${br}» НЕСКОЛЬКО — который твой, скрипт не знает:" >&2
-      printf '%s' "$matches" | sed 's|^'"$dir"'/|   |' >&2
-      echo "   передай нужный вторым аргументом: hand.sh <каталог> <файл>" >&2
-      exit 6
-    fi
-    [ "$nmatch" -eq 1 ] && hand="$(printf '%s' "$matches" | head -1)"
-    if [ -z "$hand" ] && [ "$nopen" -gt 0 ]; then
-      echo "ℹ️  заявочных HANDOFF.md: $nopen, ни один не объявил ветку «${br}» — ищу дальше" >&2
-    fi
-  fi
-  # 2. по ветке, ОБЪЯВЛЕННОЙ ВНУТРИ файла, — а не по его имени.
+  # 1. по ветке, ОБЪЯВЛЕННОЙ ВНУТРИ файла, — а не по его имени.
   if [ -z "$hand" ] && [ -n "$br" ]; then
     matches=""; nmatch=0
     for c in "$dir"/.claude/handoff/*.md "$dir"/handoff/*.md; do
@@ -112,7 +89,7 @@ else
     fi
     [ "$nmatch" -eq 1 ] && hand="$(printf '%s' "$matches" | head -1)"
   fi
-  # 3. корень — совместимость со старой конвенцией, столкновению открыт
+  # 2. корень — совместимость со старой конвенцией, столкновению открыт
   if [ -z "$hand" ]; then
     for c in "$dir/HANDOFF.md" "$dir/ПРОДОЛЖИТЬ.md"; do
       [ -f "$c" ] && { hand="$c"

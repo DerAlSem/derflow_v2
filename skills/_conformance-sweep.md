@@ -11,7 +11,7 @@ exists; there is nothing to diff against otherwise.
 > **Exception — derflow's Lane C-drain.** When draining unarchived changes, axis 1
 > runs against the **change's own delta SHALLs**, asking "does the code implement
 > what this delta claims?" The diff target is the code, not a baseline, so an
-> untagged living spec (plain openspec `### Requirement:` + `SHALL`) is **not** a
+> untagged living spec (plain `### Requirement:` + `SHALL`) is **not** a
 > blocker there. The `normative`-only guard governs what gets *enforced*, not
 > whether backing can be checked.
 
@@ -37,7 +37,7 @@ exists; there is nothing to diff against otherwise.
    of the affected SHALLs *before* `archive`. Catches "your change contradicts a
    `normative` SHALL" → either update the spec deliberately, or the change is
    wrong. This is what keeps spec↔code from drifting (enforced, unlike a plain
-   openspec-archive).
+   doc edit).
 3. **On-demand** — always available ("check for contradictions").
 
 ## Output

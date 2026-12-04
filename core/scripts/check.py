@@ -3,7 +3,7 @@
 
 Спека говорит, что ДОЛЖНО быть истинно; память — где ошибётся следующий. Обе
 называют символы и пути. Файл переименовали — и обе тихо стали ложью: git этого
-не заметит, критик читает текст против текста, а `openspec validate` проверяет
+не заметит, критик читает текст против текста, а линтеры проверяют
 форму. Здесь текст читается против КОДА.
 
     check.py [repo]              # по умолчанию — cwd
@@ -17,7 +17,7 @@
     check.py --selftest          # укус сторожа на фикстуре
 
 Отчёт, а не гейт: код возврата всегда 0, читает человек. Гоняется перед
-архивацией заявки и на гигиене памяти.
+закрытием задачи и на гигиене памяти.
 
 ⚠️ Гнать ТОЛЬКО на верхушке рабочей ветки. Индекс строится по дереву на диске, и
 на старом срезе живые символы читаются как отсутствующие: боевое 06.09.2026 —
@@ -76,7 +76,7 @@ def build_index(repo):
     Markdown в индекс идентификаторов не входит намеренно: пустив его туда,
     получишь спеку, которая удовлетворяет сама себя — символ найдётся в её же
     тексте, и чекер зазеленеет на всех настоящих находках. Пути при этом берутся
-    из ВСЕХ файлов, включая `openspec/**/*.md`: ссылка на `tasks.md` заявки —
+    из ВСЕХ файлов, включая `backlog/**/*.md`: ссылка на файл задачи —
     законное утверждение о дереве.
     """
     idents, paths, basenames, ncode = set(), set(), set(), 0
@@ -254,18 +254,6 @@ def report_hygiene(h):
     return len(h["истёк"]) + len(h["битые"]) + len(h["сироты"])
 
 
-def changes(repo):
-    live, arch = set(), set()
-    c = repo / "openspec" / "changes"
-    if c.is_dir():
-        for d in c.iterdir():
-            if d.is_dir() and d.name != "archive": live.add(d.name)
-        a = c / "archive"
-        if a.is_dir():
-            arch = {d.name for d in a.iterdir() if d.is_dir()}
-    return live, arch
-
-
 def verify(tok, kind, idx):
     """(ок, пояснение). Не найдено — значит в коде правда нет: индекс полон по построению."""
     if kind == "path":
@@ -280,7 +268,7 @@ def verify(tok, kind, idx):
     return (tok in idx["idents"]), "нет в коде"
 
 
-def scan(files, label, idx, mem_names, arch, findings):
+def scan(files, label, idx, mem_names, findings):
     """Разбирает корпус и складывает находки в общий список."""
     for f in files:
         try: text = f.read_text(encoding="utf-8")
@@ -301,10 +289,6 @@ def scan(files, label, idx, mem_names, arch, findings):
                 if name not in mem_names:
                     findings["связь"].append((f"[[{name}]]", "такой памяти нет", src))
 
-        for cid in arch:
-            if re.search(r"(?<![\w-])" + re.escape(cid) + r"(?![\w-])", text):
-                findings["заявка"].append((cid, "в archive/", src))
-
 
 def report(repo, idx, mem, memfiles, specfiles, findings, hyg=None):
     print(f"\ncheck · {repo.name}")
@@ -319,13 +303,9 @@ def report(repo, idx, mem, memfiles, specfiles, findings, hyg=None):
 
     order = [("путь",   "ПУТИ — файла нет в дереве"),
              ("связь",  "СВЯЗИ ПАМЯТИ — битые"),
-             ("заявка", "ЗАЯВКИ — названы, но заархивированы"),
              ("символ", "СИМВОЛЫ — нет в коде  ·  здесь живёт чужой словарь, читай глазами")]
     total = 0
     for key, title in order:
-        if key == "заявка" and not (repo / "openspec" / "changes").is_dir():
-            print(f"\n{title}\n  не проверяется: нет openspec/changes (закрытые задачи Backlog не читаются)")
-            continue
         rows = collections.OrderedDict()
         for tok, why, src in findings[key]:
             rows.setdefault((tok, why), []).append(src)
@@ -333,8 +313,7 @@ def report(repo, idx, mem, memfiles, specfiles, findings, hyg=None):
         if not rows:
             print("  —")
         for (tok, why), srcs in sorted(rows.items()):
-            mark = "→" if key == "заявка" else "✗"
-            print(f"  {mark} {tok}{('  — ' + why) if why else ''}")
+            print(f"  ✗ {tok}{('  — ' + why) if why else ''}")
             seen = sorted(set(srcs))
             print(f"      {', '.join(seen[:3])}" + (f" и ещё {len(seen)-3}" if len(seen) > 3 else ""))
         total += len(rows)
@@ -358,16 +337,12 @@ def run(repo, mem_override=None, quiet=False):
     mem = memory_dir(repo, mem_override)
     memfiles = sorted(mem.glob("*.md")) if mem.is_dir() else []
     mem_names = {f.stem for f in memfiles}
-    # Спеки живут в двух местах: доки capability docflow и openspec (закрыт с 24.09).
-    # bl-migrate копирует spec.md в доку и оставляет оригинал: после первой правки
-    # доки оригинал врёт вечно. Есть доки — читаются только они.
-    caps = sorted((repo / "backlog" / "docs" / "capabilities").glob("*.md"))
-    specfiles = caps or sorted((repo / "openspec" / "specs").glob("*/spec.md"))
-    _, arch = changes(repo)
+    # Спеки — доки capability docflow.
+    specfiles = sorted((repo / "backlog" / "docs" / "capabilities").glob("*.md"))
 
     findings = collections.defaultdict(list)
-    scan(memfiles, "память", idx, mem_names, arch, findings)
-    scan(specfiles, "спека", idx, mem_names, arch, findings)
+    scan(memfiles, "память", idx, mem_names, findings)
+    scan(specfiles, "спека", idx, mem_names, findings)
 
     if quiet:
         return findings
@@ -521,8 +496,9 @@ def selftest():
         (repo / "src").mkdir(parents=True); memd.mkdir()
         (repo / "src" / "app.py").write_text(
             "class UserDao:\n    def get_balance(self):\n        price_amount = 0\n        return price_amount\n")
-        (repo / "openspec" / "specs" / "billing").mkdir(parents=True)
-        (repo / "openspec" / "specs" / "billing" / "spec.md").write_text(
+        caps = repo / "backlog" / "docs" / "capabilities"
+        caps.mkdir(parents=True)
+        (caps / "doc-1 - billing.md").write_text(
             "# billing\n\nСистема SHALL звать `UserDao.get_balance`, см. `src/app.py`.\n"
             "Ещё она SHALL звать `PromotionService`.\n")
         (memd / "live.md").write_text(
@@ -561,17 +537,6 @@ def selftest():
         else:
             print(f"✗ укус не сработал: путь={'src/app.py' in bitten}, "
                   f"символ ложно={'get_balance' in bitten}"); ok = False
-
-        # docflow: доки capability читаются, замороженная копия openspec молчит
-        caps = repo / "backlog" / "docs" / "capabilities"
-        caps.mkdir(parents=True)
-        (caps / "doc-1 - billing.md").write_text("# billing\n\nЗовёт `DocOnlyGhost`.\n")
-        got2 = toks(run(repo, mem_override=memd, quiet=True))
-        if "DocOnlyGhost" in got2 and "PromotionService" not in got2:
-            print("✓ docflow: дока capability читается, копия openspec рядом молчит")
-        else:
-            print(f"✗ docflow-корпус: дока читается={'DocOnlyGhost' in got2}, "
-                  f"копия openspec ложно жива={'PromotionService' in got2}"); ok = False
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     print()

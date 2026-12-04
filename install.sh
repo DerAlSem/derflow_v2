@@ -100,7 +100,7 @@ if want claude; then
   for d in "$REPO"/core/skills/* "$REPO"/skills/*; do
     link "$d" "$CLAUDE_DIR/skills/$(basename "$d")"
   done
-  for d in scripts hooks schemas agents; do
+  for d in scripts hooks agents; do
     link "$REPO/core/$d" "$CLAUDE_DIR/$d"
   done
   link "$REPO/hosts/claude/generated/CLAUDE.md" "$CLAUDE_DIR/CLAUDE.md"

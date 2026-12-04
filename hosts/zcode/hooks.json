@@ -71,17 +71,6 @@
               "statusMessage": "Сторож основного чекаута"
             }
           ]
-        },
-        {
-          "matcher": "Skill|Bash|Task|Agent",
-          "hooks": [
-            {
-              "type": "command",
-              "command": "$HOME/.claude/hooks/openspec-critique-gate.sh",
-              "timeout": 10,
-              "statusMessage": "Гейт критик-слоя"
-            }
-          ]
         }
       ],
       "PostToolUse": [
@@ -109,11 +98,6 @@
       "Stop": [
         {
           "hooks": [
-            {
-              "type": "command",
-              "command": "$HOME/.claude/hooks/openspec-reap-gate.sh",
-              "timeout": 10
-            },
             {
               "type": "command",
               "command": "$HOME/.claude/hooks/harness-stop.py",

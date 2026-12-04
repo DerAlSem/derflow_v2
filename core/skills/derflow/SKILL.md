@@ -31,8 +31,8 @@ description: Use when starting any development task or request in a code reposit
 ## Репозиторий на docflow
 
 Есть `backlog/config.yml` → всё, кроме A и простых вопросов, идёт через скилл
-**`docflow`**: там задачи, замки, доки и отложка. Openspec и `waiting.py` в
-таком репо не используются. Модели и исполнители — по таблице ниже.
+**`docflow`**: там задачи, замки, доки и отложка. `waiting.py` в таком репо
+не используется. Модели и исполнители — по таблице ниже.
 
 ## Триаж «сломалось» — до выбора полосы
 
@@ -77,8 +77,8 @@ description: Use when starting any development task or request in a code reposit
 ## Граница B/C
 
 В репо с `backlog/config.yml` (docflow) таблица ниже решает только *нужна ли
-заявка*; какая именно и где лежат доки — решает `docflow`: change → задача
-Backlog.md, спека → его доки; `design.md` и `.openspec.yaml` там не существуют.
+заявка*; какая именно и где лежат доки — решает `docflow`: заявка → задача
+Backlog.md, спека → его доки.
 
 | Ситуация | Действие |
 |---|---|
@@ -137,7 +137,7 @@ Backlog.md, спека → его доки; `design.md` и `.openspec.yaml` та
 
 | Интент | Полоса | Маршрут |
 |---|---|---|
-| новый проект | **C-bootstrap** | `docflow/setup.md`, «С нуля» → брейншторм → дальше `docflow`; openspec не заводится |
+| новый проект | **C-bootstrap** | `docflow/setup.md`, «С нуля» → брейншторм → дальше `docflow` |
 | нет доки, надо менять сшивку X | **C-adopt** | описание по факту кода, только то, что меняешь |
 | заявок накопилось | **C-drain** | триаж задач Backlog до фанаута (`_lane-c.md`) |
 | «файл не слишком большой?» | **D** | `system-architect` или `simplify` → вердикт |

@@ -53,7 +53,7 @@ defensible mode). Machine measures; the LLM judges and traces.
 6. **Feed downstream.** Output → Lane C-adopt (spec-archaeology per seam +
    conformance-sweep: code↔spec, spec↔memory, memory↔code). Split what's
    captured by the **spec-vs-memory rule**: product truth checkable by code →
-   openspec spec (in git); how-to-work-here / dead-ends / gotchas the repo
+   capability doc (in git); how-to-work-here / dead-ends / gotchas the repo
    doesn't record → memory (which points at the spec, never duplicates it).
 
 ## Not this
