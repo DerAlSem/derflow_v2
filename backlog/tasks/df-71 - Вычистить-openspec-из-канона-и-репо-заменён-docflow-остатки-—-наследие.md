@@ -1,9 +1,11 @@
 ---
 id: DF-71
 title: 'Вычистить openspec из канона и репо: заменён docflow, остатки — наследие'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@main'
 created_date: '2026-12-04T04:51:11Z'
+updated_date: '2026-12-04T09:47:21Z'
 labels: []
 dependencies: []
 ordinal: 71000
