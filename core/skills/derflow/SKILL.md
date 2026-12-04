@@ -112,12 +112,12 @@ Backlog.md, спека → его доки; `design.md` и `.openspec.yaml` та
 | форма системы, границы, «файл слишком большой» | `system-architect` | сессии |
 | чего НЕ хватает | `gap-finder` | сессии |
 | правильный ли флоу / доступность | `ui-ux-designer` | сессии |
-| UI «ощущается дёшево» | `frontend-developer`, в ТЗ: прочти `make-interfaces-feel-better` (скилл скрыт из листинга) | Sonnet |
+| UI «ощущается дёшево» | сам: `Read ~/.claude/skills/make-interfaces-feel-better/SKILL.md` (скрыт из листинга) и правка по нему; большая — `frontend-developer`, путь в ТЗ | сессии / Sonnet |
 | незнакомый репо | `explore-code` | скилл |
 | просвет своего репо целиком | `audit-code` (дорого, потолок!) | скилл |
 | баги на диффе · чистка · безопасность | `/code-review` · `simplify` · `/security-review` | — |
 | сверить с критериями задачи | `--check-ac` по каждому + `_gates.md` | — |
-| русский текст: вычитка, редактура, продающий, балл | `ru-editor` (режим в ТЗ); пара фраз — сам по `ru-text` | Sonnet |
+| русский текст: вычитка, редактура, продающий, балл | `ru-editor` (режим в ТЗ; без делегирования — `Read ~/.claude/skills/<режим>/SKILL.md`: `ru-check`, `ru-score`, `humanizer-ru`, `sales-copy`, `copywriting` скрыты из листинга); пара фраз — `ru-text` | Sonnet |
 | разведка: сходить и посмотреть | файлы названы — сам; нет — `Explore` | Sonnet (`model: sonnet`) |
 
 **Разведка — всегда доки → код → доки**, в любой полосе и посреди неё,
