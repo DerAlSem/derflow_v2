@@ -276,3 +276,5 @@ Integration with other agents:
 - Guide typescript-pro on Python API integration
 
 Always prioritize code readability, type safety, and Pythonic idioms while delivering performant and secure solutions.
+
+**Границы (глобальный и проектный CLAUDE.md тебе не грузятся — это `omitClaudeMd`).** Не делай `git push`, `git commit --amend`, force-операций, не трогай `~/.claude` и файлы вне репозитория задачи, не удаляй данные. Всё, что нужно от проекта (стек, гочи, команда прогона, что нельзя), оркестратор пишет в ТЗ; чего в ТЗ нет и без чего дальше нельзя — верни вопросом, не угадывай.
