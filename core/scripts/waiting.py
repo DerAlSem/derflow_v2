@@ -1068,6 +1068,23 @@ def emit(text):
         print(text)
 
 
+WAKE_ROWS = 5      # потолок строк дельты на старте
+WAKE_TITLE = 90    # потолок знаков заголовка в строке дельты
+
+
+def why_short(kind, key, row):
+    """Класс причины одним словом-двумя для строки дельты (полный текст — why_line)."""
+    if kind == "форма":
+        return "форма не сходится"
+    if kind == "fired":
+        return f"проба СРАБОТАЛА с {key}"
+    if kind == "unreachable":
+        return f"недостижима с {key}, дольше суток"
+    tail = ("" if field_or(row, "probe", "") != "none"
+            else "; срок единственный датчик")
+    return f"срок {key} прошёл{tail}"
+
+
 def wake():
     """Дельта на старте сессии. Собирается В ПАМЯТИ и печатается одним куском.
 
@@ -1134,25 +1151,27 @@ def wake():
         # 🔴 Ноль байт. Не «событий нет», не пустая строка, не заголовок без
         # содержимого: требование стоит токенов на каждом из шести стартов.
         return 0
+    # DF-44.1 (04.12.2026): вывод хука лежит в контексте и читается каждым
+    # ходом. Замер: mprz 14 КБ на старт. Потолок строк, причина в той же строке,
+    # один хвост. «Назови вслух» и запрет `ack`/`taken`/`done` без слова владельца
+    # остаются; полный текст причин отдаёт `waiting.py list`.
     lines = ["РЕЕСТР НЕ-СЕЙЧАС-РАБОТЫ — дельта на старте сессии."]
     if broken:
         lines.append(f"🔴 реестр молчит: {broken}")
     # Отбор по каталогу сессии (DF-67): печатаются только строки её ящика и те,
-    # чей entry указывает сюда (close_to). Раньше было иначе — порядок, не отбор:
-    # «спрятать чужое значило бы вернуть потерю, против которой реестр заведён».
-    # Живой случай 02.12.2026 это опроверг: сессия derharness получила дельту
-    # трёх чужих ящиков и вынесла её владельцу не по теме. Потеря закрыта иначе:
-    # строка созрела — её видит сессия своего репозитория и запрос «что в
-    # отложке» (`waiting.py list`).
-    for row, kinds, c in sorted(items, key=lambda it: sort_key(it[0])):
-        lines.append(f"  {row.id}  {field_or(row, 'title', '(без title)')}")
-        for kind, key in kinds:
-            lines.append(f"      • {why_line(kind, key, row, c)}")
-    lines.append("Это лежит в контексте, а НЕ на экране человека: назови дельту "
-                 "вслух своими словами. Неназванная созревшая строка потеряна.")
-    lines.append("`ack`, `taken` и `done` зовутся ТОЛЬКО по прямой просьбе "
-                 "владельца: ассистент, погасивший дельту сам, уничтожает "
-                 "строку при ненаступившей отработке.")
+    # чей entry указывает сюда (close_to). Чужие созревшие строки отдаёт
+    # `waiting.py list` по запросу.
+    ordered = sorted(items, key=lambda it: sort_key(it[0]))
+    for row, kinds, c in ordered[:WAKE_ROWS]:
+        title = field_or(row, "title", "(без title)")
+        if len(title) > WAKE_TITLE:
+            title = title[:WAKE_TITLE - 1] + "…"
+        lines.append(f"  {row.id}  {title} — " + "; ".join(
+            why_short(kind, key, row) for kind, key in kinds))
+    if len(ordered) > WAKE_ROWS:
+        lines.append(f"  …и ещё {len(ordered) - WAKE_ROWS} — `waiting.py list`")
+    lines.append("Это НЕ на экране человека — назови вслух; `ack`/`taken`/`done` — "
+                 "только по прямой просьбе владельца.")
     emit("\n".join(lines))
     return 0
 
