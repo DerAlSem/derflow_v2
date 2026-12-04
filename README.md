@@ -9,7 +9,7 @@ The repo lives in `~/dev/derflow`, not inside `~/.claude`. One canon, several ho
 
 | Path | What |
 |---|---|
-| `core/` | the canon: `skills/derflow`, `skills/docflow`, `scripts/`, `hooks/`, `schemas/`, `agents/`, and `AGENTS.md` (the global instructions, with `<!-- slot:… -->` blocks) |
+| `core/` | the canon: `skills/derflow`, `skills/docflow`, `scripts/`, `hooks/`, `agents/`, and `AGENTS.md` (the global instructions, with `<!-- slot:… -->` blocks) |
 | `hosts/<host>/` | only what really differs per host — `claude`, `zcode` (ZCode/ztui), `opencode`: slot texts, agent frontmatter, host scripts and plugins |
 | `hosts/*/generated/` | built by `tools/build.py`; committed so a hand edit shows up as drift |
 | `skills/` | companion skills (ru-text, copywriting, explore-code, …) |
@@ -42,7 +42,7 @@ The router does three things:
 
 1. **Classifies** the request into a **lane** by *intent* — what you're really trying to do, not which keyword you used.
 2. **Routes** it to the right specialist (or to no specialist, for trivial work).
-3. **Right-sizes the ceremony** — a rename gets "just do it plus a test"; a payments feature gets the full spec cycle; an incident gets a fast path that *skips* the spec cycle on purpose.
+3. **Right-sizes the ceremony** — a rename gets "just do it plus a test"; a payments feature gets the full task-and-docs cycle; an incident gets a fast path that *skips* that cycle on purpose.
 
 Crucially, the decision is **announced** before any work happens. The router states one line — `Lane <id> → <agent> — because <reason>` — so the routing is observable and correctable, not a black box. A plain question ("what does X do?") is explicitly *not work*: no lane, no announce, just an answer.
 
@@ -82,54 +82,54 @@ The triage has a ceiling — three questions and at most one file read. Past tha
 | **triage** | a complaint about behaviour | three questions → B, C, F or Dx | — |
 | **A · trivial** | rename, config value, copy tweak | do it + a test | no specialist, no spec |
 | **B · small fix** | you know *what* to change (wonky modal, missing field) | specialist + light gate — a test, or for UI a look at the render — + commit | disambiguated specialist |
-| **C · real feature** | ambiguous, or touches money/auth/personal-data/public-contract/schema, or >half-day, or multi-session | full openspec cycle, living spec updated | openspec + `apply` disciplines |
+| **C · real feature** | ambiguous, or touches money/auth/personal-data/public-contract/schema, or >half-day, or multi-session | full docflow cycle: task with acceptance criteria, lock, capability doc updated on close | docflow + execution disciplines |
 | **Ops** | deploy, migrate, restart, broadcast, rotate key | dry-run/preview, migration-ID check, backup, verify, known rollback | not a code-authoring lane |
 
-Those are the frequent shapes. The rest — **C-bootstrap**, **C-drain**, **D · consult**, **E · audit**, **Spike**, **Orient** — live in a second tier, because a rare branch in the main table costs attention on *every* classification. **Docs is no longer a lane at all**: "docs = source of truth" contradicted the one thing the whole system rests on, that the source of truth is `openspec/specs`. Pointed docs are a B; "sync the docs to the code" is C-drain.
+Those are the frequent shapes. The rest — **C-bootstrap**, **C-drain**, **D · consult**, **E · audit**, **Spike**, **Orient** — live in a second tier, because a rare branch in the main table costs attention on *every* classification. **Docs is no longer a lane at all**: "docs = source of truth" contradicted the one thing the whole system rests on, that the source of truth is the capability docs in `backlog/docs/capabilities`. Pointed docs are a B; "sync the docs to the code" is C-drain.
 
 The two normal "tracks" are **Change** (A/B/C — you're modifying the system) and **Health** (D/E — you're evaluating it). Everything else is a specialized intent that eventually feeds back into a Change lane.
 
 ---
 
-## Lane C — the openspec cycle
+## Lane C — the docflow cycle
 
-Real features run on **openspec** as the backbone: a local `openspec/` directory per repo that holds a *living, queryable spec* of what the system does now. A change is proposed, applied under discipline, then its deltas are folded into the living spec and the change is archived.
+Real features run on **docflow** as the backbone: [Backlog.md](https://backlog.md) per repo, with tasks and docs in plain markdown next to the code. Four columns, one meaning each. **To Do** is work to finish — a task with acceptance criteria. **In Progress** is who holds what — a lock (`bl-lock.sh`) that keeps two sessions off one task. **Backlog** is "not now", with a reason. **Done** is *how the system works* — and that lives in the capability docs under `backlog/docs/capabilities/`, **not** in closed tickets. A closed ticket is history.
 
 ```mermaid
 flowchart LR
-    EX[/opsx:explore<br/>think, don't build] --> PR[/opsx:propose<br/>proposal · specs · design]
-    PR --> RV{review<br/>adversarial gate<br/>VERDICT}
-    RV -->|REVISE| PR
-    RV -->|APPROVE| TP[test-plan<br/>every scenario → a named test]
-    TP --> AP[/opsx:apply<br/>red-green-refactor<br/>+ code-review + run it]
-    AP --> VF[/opsx:verify<br/>DECISION: PASS]
-    VF --> RT[retrospective<br/>§6 Promote → memory · rules · schema]
-    RT --> AR[/opsx:archive<br/>CLI merges the delta]
-    AR --> LS[(openspec/specs<br/>single source of truth)]
-    LS -. next feature reads current truth .-> EX
+    EX[explore<br/>docs first, then only<br/>the code the change touches] --> TK[task<br/>acceptance criteria =<br/>the review contract]
+    TK --> LK[take<br/>bl-lock: one session per task]
+    LK --> IM[implement<br/>red-green-refactor<br/>executor on Sonnet]
+    IM --> VF[verify<br/>run it · code-review<br/>check every criterion]
+    VF --> FD[fold the criteria<br/>into the capability doc]
+    FD --> DN[bl-done<br/>refuses without doc,<br/>ticked criteria, summary]
+    DN --> LS[(backlog/docs/capabilities<br/>how it works now)]
+    LS -. next task reads current truth .-> EX
 ```
 
-openspec gives structure and cumulative memory but has **zero quality gates** in its apply step. So `apply` folds in the execution disciplines from [superpowers](https://github.com/obra/superpowers): **test-driven-development**, **requesting-code-review**, and **verification-before-completion**. Schema or contract changes are never a bare edit — the migration, expand/contract back-compat, and rollback are produced *as part of the same task*.
+Backlog.md gives structure and cumulative memory but has **no quality gates** of its own. docflow adds them where a failure was actually paid for. The acceptance criteria are written so the owner can review *them* instead of reading the diff line by line — observable behaviour, one fact per line — and a task bigger than about fifteen minutes of owner review is split into subtasks. Execution folds in the disciplines from [superpowers](https://github.com/obra/superpowers): **test-driven-development**, **requesting-code-review**, and **verification-before-completion**. And `bl-done.sh` enforces the close: it refuses while a criterion is unchecked, while the final summary is empty, or while the capability doc has not been updated (an explicit `--no-doc "<why>"` is the only way past that last one). Schema or contract changes are never a bare edit — the migration, expand/contract back-compat, and rollback are produced *as part of the same task*.
+
+A critic pass (`system-architect` plus `gap-finder`) is spent only on tasks touching money, access rights, or personal data — one narrow round, then mechanical checks, never a second round. Everywhere else the mechanics (tests, `/code-review`, the criteria check) carry the load.
 
 A companion gate guards **external integrations**: before a parser or serializer is written against a third-party API, SDK, or device, its real wire-contract — the vendor's field-exact reference, or a captured live response — has to be in hand. A guessed parser carrying a `verify on live` promise does not ship, and "confirm the exact fields on the live device later" is guessing wearing a plan's authority — the review gate rejects it rather than passing it as plan-mandated. (This gate exists because a skipped one cost days of one-field-at-a-time production debugging.)
 
 The gate binds *claims*, not just code. Any statement that an external API can't do something, or doesn't return some field — made in design, in architecture review, anywhere — has to trace back to the vendor's contract or a captured sample, never to our own code. Our parser only shows what we bothered to extract, not what the API actually sends; a feasibility verdict drawn from it can kill a real feature on a false premise. One nearly did: an architect ruled phone-match login impossible because "the payment webhook returns no payer phone" — read off our own parser, which never looked. The vendor's documented payload had the phone field all along.
 
-One rule keeps the spec trustworthy: **there is exactly one source of truth, `openspec/specs`.** Parallel design-doc trees are not maintained alongside it — that's how docs go stale in the first place.
+One rule keeps the docs trustworthy: **there is exactly one source of truth, the capability doc.** Parallel design-doc trees are not maintained alongside it — that's how docs go stale in the first place.
 
-A project that hasn't bootstrapped openspec yet just runs `openspec init` — it does **not** fall back to a pile of dated design docs. Those design docs are *history* (why a thing was built at some past moment), not a competing live spec. When work touches a seam that has no openspec baseline yet, that seam is adopted into openspec — **warm-started** from any existing design doc but **verified against the code**, since the doc is a dated claim and the code is the truth — and the old doc gets a pointer to its successor so history can't pose as the current spec. New subsystems skip all of that: they're authored in openspec from the first line. Adoption is lazy, one touched seam at a time; a full audit-and-drain is an optional accelerator, never an entry ticket. And `init` lands when you move from exploring to proposing — the brainstorm writes nothing to openspec, so thinking first without one is correct, not falling behind.
+A repo that has no capability doc for the seam you are about to change does **not** fall back to a pile of dated design docs. Those are *history* (why a thing was built at some past moment), not a competing live description. Instead, the first acceptance criterion of the task is "describe the seam as the code does it today" — **warm-started** from any existing design doc but **verified against the code**, since the doc is a dated claim and the code is the truth — and the old doc gets a pointer to its successor so history can't pose as the current description. Only what the task changes is described, not the whole area. New subsystems skip all of that: their capability doc is written from the first line. Adoption is lazy, one touched seam at a time; a full audit-and-drain is an optional accelerator, never an entry ticket.
 
-There's a subtler failure than routing to the wrong place: routing *right* and then drifting. The explore phase borrows the *technique* of a brainstorming skill — one question at a time, two or three approaches — but that skill is self-contained, and its own checklist ends by writing a design doc to `docs/superpowers/specs/` and handing off to a planning skill. Over a long brainstorm that built-in ending reasserts itself and quietly overrides the openspec plan the agent announced at the start — a correct decision decaying into a delegate's default. So the technique is borrowed but the terminus is void: the spec is authored in openspec, no parallel design doc, no separate planning pass, and the rule is restated at the hand-off from exploring to proposing — because announcing it once, at the top, isn't enough to survive to the end.
+There's a subtler failure than routing to the wrong place: routing *right* and then drifting. The explore phase borrows the *technique* of a brainstorming skill — one question at a time, two or three approaches — but that skill is self-contained, and its own checklist ends by writing a design doc to `docs/superpowers/specs/` and handing off to a planning skill. Over a long brainstorm that built-in ending reasserts itself and quietly overrides the plan the agent announced at the start — a correct decision decaying into a delegate's default. So the technique is borrowed but the terminus is void: the outcome lands in the task (description, criteria, plan), no parallel design doc, no separate planning pass, and the rule is restated at the hand-off from exploring to the task — because announcing it once, at the top, isn't enough to survive to the end.
 
-The explore phase has one last trap, and it's a collision of names. Lane C's *explore* is design-thinking seeded by the living spec — read what the spec already says, then read only the specific code the change will actually touch (the exact serialized shape about to land in a table, say). It is *not* `explore-code`, the unfamiliar-repo reconnaissance from the next section. A small project that already has an `openspec/` — one you built yourself days ago — is not unfamiliar, and fanning out reconnaissance agents to "map its architecture" spends a whole survey to answer what the spec plus two files would. The same phase hides a quieter waste: delegating that reading to background agents *and* re-reading the same files by hand pays for both at once — a subagent exists to keep the reading out of your context and hand back a distillate, so it's one or the other, never both. (Written from a real one: a first-from-scratch feature on a tiny fresh app burned ~50k tokens — two broad exploration agents plus a dozen hand-reads of the same surface — to establish a single fact, the current serialized shape of the thing being stored.)
+The explore phase has one last trap, and it's a collision of names. Lane C's *explore* is design-thinking seeded by the living docs — read what the capability doc already says, then read only the specific code the change will actually touch (the exact serialized shape about to land in a table, say). It is *not* `explore-code`, the unfamiliar-repo reconnaissance from the next section. A small project that already has a `backlog/` — one you built yourself days ago — is not unfamiliar, and fanning out reconnaissance agents to "map its architecture" spends a whole survey to answer what the doc plus two files would. The same phase hides a quieter waste: delegating that reading to background agents *and* re-reading the same files by hand pays for both at once — a subagent exists to keep the reading out of your context and hand back a distillate, so it's one or the other, never both. (Written from a real one: a first-from-scratch feature on a tiny fresh app burned ~50k tokens — two broad exploration agents plus a dozen hand-reads of the same surface — to establish a single fact, the current serialized shape of the thing being stored.)
 
-Content-heavy work draws a second boundary. A selling site or landing page is two layers, and they don't share a home. What the site *does* — routes, lead and ticket flows, validation — is behavior, and it belongs in openspec. What the site *says* — positioning, offer, pricing, copy, narrative — is marketing, and it lives in the marketing skills' own homes (`.agents/product-marketing.md`, offer and copy docs), never as an openspec requirement. A requirement is code-checkable; "the hero conveys built-by-practitioners" is not. Forcing copy into the spec is just another way to make the spec lie.
+Content-heavy work draws a second boundary. A selling site or landing page is two layers, and they don't share a home. What the site *does* — routes, lead and ticket flows, validation — is behavior, and it belongs in the capability docs. What the site *says* — positioning, offer, pricing, copy, narrative — is marketing, and it lives in the marketing skills' own homes (`.agents/product-marketing.md`, offer and copy docs), never as a requirement. A requirement is code-checkable; "the hero conveys built-by-practitioners" is not. Forcing copy into the docs is just another way to make them lie.
 
 ---
 
 ## Orienting in an unfamiliar codebase
 
-openspec assumes the spec *leads* the code. A huge existing repo — freshly cloned, no specs — inverts that: the code leads, and understanding has to catch up. That's a gap between the greenfield bootstrap and the delta-sync cycle, and two skills fill it, both over a shared engine (`_orient-engine`).
+docflow assumes the docs *lead* the code. A huge existing repo — freshly cloned, no docs — inverts that: the code leads, and understanding has to catch up. That's a gap between the greenfield bootstrap and the delta-sync cycle, and two skills fill it, both over a shared engine (`_orient-engine`).
 
 The first instinct was a recursive decomposition **tree** — project → sub-projects → leaves. A frame-challenge (the same `system-architect` + `gap-finder` pass the lanes use) killed it as the *model*: real software is a **graph**, not a tree. Containment throws away the edges — who calls whom, blast radius, cycles, the shared util everyone depends on — which is exactly what makes a codebase tractable. Worse, a tree can't express *importance*, so the design leaned on asking the human — precisely the person who just cloned the repo and cannot answer. The reframe: **the graph is the model, the tree is only an index, and importance is measured** (fan-in × git-churn × centrality), never guessed. Every node fact is tagged by provenance — measured vs. inferred vs. asked — so a confident guess never masquerades as truth.
 
@@ -138,9 +138,9 @@ Two rules live in that shared engine and pull in the same direction. **Docs lead
 - **`explore-code`** — an *unknown* repo. Not "draw the whole tree" but **trace how it actually works**: find the real entry points, discover the seams, and follow the top handful of golden paths end-to-end through the layers. Lazy and path-driven — you drill only where you're headed. The human is asked one cheap, answerable thing (*what does this do / what are you trying to do*), never about importance. Notes are disposable; the phase ends by handing seams + paths into the real task.
 - **`audit-code`** — your *own* repo, for documentation, debugging, and catching bad decisions. Measure the whole graph cheaply with existing tools, then fan out `gap-finder` over only the top-N hotspots (by fan-in × churn) — and *say what you skipped*, no silent truncation. The worst "bad decisions" are omissions, so the rich pass carries an **expected-but-absent** checklist, not just smells. Output is persisted but **freshness-bound**: every node stamped with the commit it came from, re-verified by git-diff, so it can detect its own staleness instead of quietly lying. Because that rich pass spawns one agent per hotspot, it's *expensive by design* — the hotspot set is capped and the token cost estimated **before** the fan-out, never tallied after, so a "quick audit" can't quietly run into the millions. And it earns that cost only when illuminating the repo *is* the goal: to merely warm up a change to one seam, the scoped, lazy `explore-code` is the right tool — reaching for a whole-repo audit to prep a single feature spends a fan-out to answer a one-seam question. (Written from a real one: an "audit this so I can add a feature" spun up dozens of workers and ~3M tokens when a scoped explore was the ask.)
 
-Orient is a *phase*, not a lane that owns a standing artifact — it terminates and feeds the work downstream (an `audit-code` pass is the front half of adopting a brownfield project into openspec).
+Orient is a *phase*, not a lane that owns a standing artifact — it terminates and feeds the work downstream (an `audit-code` pass is the front half of adopting a brownfield project into docflow).
 
-**Adoption is lazy, and deliberately so.** An unspecced seam is not archaeologised into a baseline before work can start — upstream's own rule applies: *you do not document your whole codebase to start, you write specs only for what you're about to change.* The spec thickens by traffic: an area becomes described after several changes have passed through it, not by a decision to document everything up front. An earlier design here reverse-engineered `descriptive` SHALLs per seam and promoted them to `normative` behind a conformance sweep; it was removed after measurement showed the status tags appeared in 2 of 24 capability specs — the work had been flowing through the simpler model anyway, and the archaeology was paying for itself only where a baseline was genuinely needed.
+**Adoption is lazy, and deliberately so.** An undocumented seam is not archaeologised into a baseline before work can start: you do not document your whole codebase to begin, you describe only what you're about to change. The docs thicken by traffic — an area becomes described after several tasks have passed through it, not by a decision to document everything up front.
 
 ---
 
@@ -154,7 +154,7 @@ Two cross-cutting layers wrap the lanes, and they're symmetric. One catches gaps
 
 There's also a **trigger** on the way in: when you hand the workflow a *pre-baked solution* ("let's build it as X") instead of a problem, the frame gets challenged **first** — `system-architect` on the premise — before any detail brainstorming. A supplied answer is the signal that the question was skipped. (This section itself exists because that trigger once didn't fire, and the fix was to make it explicit.)
 
-A critique only counts once its fixes reach the spec that *governs*. When `system-architect` or `gap-finder` returns numbered resolutions, each has to land as a **normative SHALL** in the spec — not as prose in the design doc beside it. The conformance-sweep enforces the spec, not the design; a resolution that lives only in design isn't binding and quietly reopens at implementation. So "resolved" is verified by reading the spec and mapping each resolution to a requirement, never taken on the reviewer's summary.
+A critique only counts once its fixes reach the spec that *governs*. When `system-architect` or `gap-finder` returns numbered resolutions, each has to land as a **normative requirement** in the capability doc — not as prose in a design doc beside it. A review checks the doc, not the design; a resolution that lives only in design isn't binding and quietly reopens at implementation. So "resolved" is verified by reading the spec and mapping each resolution to a requirement, never taken on the reviewer's summary.
 
 **Capture (way out).** When a task produced a non-obvious win — a Lane C feature with gotchas, an incident root-cause, an ops procedure figured out the hard way — the **self-learning** layer harvests it:
 - reusable multi-step procedure → a new **skill**
@@ -249,12 +249,10 @@ cd ~/.claude && git add -A && git commit -m "..." && git push
 
 **Dependencies.**
 
-- **openspec** — the spec backbone for Lane C. It is an **npm CLI, not a Claude Code plugin**: `npm install -g @fission-ai/openspec`, then `openspec init` per project and `openspec update` after each upgrade. Needs Node 20.19+. The twelve `/opsx:` commands require the expanded workflow set (`openspec config set profile custom` plus the workflow list).
-- **superpowers** (plugin, via `/plugin`) — execution disciplines folded into `apply`: TDD, code review, verification-before-completion, plus `systematic-debugging` and `using-git-worktrees`.
-- **marketing-skills** (plugin) — the layer openspec deliberately does not hold: positioning, offer, pricing, copy.
+- **Backlog.md** — the task-and-docs backbone for Lane C. It is an **npm CLI, not a Claude Code plugin**: `npm install -g backlog.md`, then `backlog init` per project. docflow's lock, close and wake-up scripts live in `core/scripts/` (`bl-lock.sh`, `bl-done.sh`, `bl-wake.py`).
+- **superpowers** (plugin, via `/plugin`) — execution disciplines folded into the implement and verify steps: TDD, code review, verification-before-completion, plus `systematic-debugging` and `using-git-worktrees`.
+- **marketing-skills** (plugin) — the layer docflow deliberately does not hold: positioning, offer, pricing, copy.
 - **self-learning** (plugin) — capture outside a change.
-
-The **schema** (`schemas/derflow-spec/`) is versioned here and copied into each project's `openspec/schemas/`. It adds an adversarial `review` gate, a `test-plan` binding every scenario to a named test, and an evidence-first `retrospective`. It derives from the `anvil` and `superpowers-bridge` community schemas, with the retrospective rewritten to drop the superpowers dependency — so the schema rides **one** moving dependency instead of two.
 
 The **make-interfaces-feel-better** skill and the agents in `agents/` are vendored and **deliberately pinned**, not converted to plugins. Three reasons, decided 2026-07-25: granular install isn't supported (seven agents would arrive as seven bundles, flooding the router's deliberately small target set); local edits (`model: inherit`, filename-to-`name:` renames) would be reverted on install; and for a router whose disambiguation table names its targets by hand, an auto-updating agent prompt is routing behaviour changing silently. See `agents/VENDOR.md`.
 
@@ -264,7 +262,7 @@ The **make-interfaces-feel-better** skill and the agents in `agents/` are vendor
 
 - [Claude Code](https://docs.claude.com/en/docs/claude-code) — Anthropic.
 - **superpowers** — execution-discipline skills plugin ([obra/superpowers](https://github.com/obra/superpowers)).
-- **openspec** — living-spec toolchain (the `openspec` CLI); the Lane C backbone.
+- **Backlog.md** — the task and docs toolchain ([MrLesk/Backlog.md](https://github.com/MrLesk/Backlog.md)); the Lane C backbone.
 - **self-learning** — the capture layer, by [kulaxyz](https://github.com/Kulaxyz/self-learning-skills).
 - **make-interfaces-feel-better** — UI-polish skill (design-engineering principles).
 - **ui-ux-designer** agent — by Madina Gbotoe ([portfolio](https://github.com/madinagbotoe), CC BY 4.0); attribution retained.
