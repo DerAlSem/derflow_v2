@@ -429,6 +429,11 @@ q_claude="$(sq "$(command -v claude 2>/dev/null || echo claude)")"
 # транспорт ниже), поэтому хост передаётся выбором лончера, а не переменной;
 # ключ z.ai в файл лончера не пишется — его достаёт сам glm.sh.
 q_run="$q_claude"
+# DF-44: определение инструмента Artifact — 59.5 КБ (≈15k токенов) на КАЖДЫЙ запрос
+# сессии; дочерняя сессия по умолчанию стартует без него (замер 04.12.2026:
+# первый запрос 58.8k → 34.6k). Нужен артефакт — HAND_ARTIFACT=1.
+q_noart="--disallowedTools Artifact"
+[ "${HAND_ARTIFACT:-}" = 1 ] && q_noart=""
 if [ "${DERFLOW_HOST:-}" = glm ]; then
   q_run="$(sq "$HOME/.claude/scripts/glm.sh")"
 fi
@@ -485,7 +490,7 @@ if ! command -v $q_claude >/dev/null 2>&1; then
   echo "PATH=\$PATH"
   exec zsh -i          # держим таб открытым, иначе ошибка мигнёт и исчезнет
 fi
-exec $q_run --name $q_sess $q_prompt
+exec $q_run $q_noart --name $q_sess $q_prompt
 LAUNCHER
 chmod +x "$launcher"
 
