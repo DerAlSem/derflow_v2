@@ -26,7 +26,8 @@ Bash: `> f`, `>> f`, `tee [-a] f` (смотрим на цель), `sed -i`, `per
 «исполнитель: нет» (с начала строки, можно с маркером списка); `dispatch` не
 найден в PATH; субагент (agent_id); DERFLOW_HOST=glm — там сессия сама исполнитель.
 
-Не закрывает: запись из запущенной программы (`python3 gen.py`, make) и путь,
+Не закрывает: запись из запущенной программы (`python3 gen.py`, make), `git apply`,
+`patch`, `cp`, `mv` и путь,
 целиком лежащий в переменной. Ложное срабатывание стоит одну строку раз за
 сессию: упоминание `sed -i` в коммит-сообщении рядом с путём исходника, чтение
 исходника с записью не-исходника через `open(…, 'w')`.
@@ -39,12 +40,16 @@ EXT = ("py js mjs cjs ts tsx jsx vue svelte go rs rb php java kt swift c h cc cp
        "cs css scss html sql sh bash zsh lua dart").split()
 DISPATCH_RUN = re.compile(r"(?:^|[;&|(\n])\s*(?:(?:\w+=\S*|nohup|env|time|exec|timeout\s+\S+)\s+)*"
                           r"(?:[\w.@%+=~$-]+/)?dispatch\b")
-# `2>` и `>&2` — не запись в файл
-REDIRECT = re.compile(r"(?<![\d<>])>{1,2}\|?\s*[\"']?([^\s;&|<>()`\"']+)")
+# `2>`, `>&2`, `->`, `=>` — не запись в файл
+REDIRECT = re.compile(r"(?<![\d<>=-])>{1,2}\|?\s*[\"']?([^\s;&|<>()`\"']+)")
 TEE = re.compile(r"\btee\s+([^;&|\n]*)")
-WRITER = re.compile(r"\b(?:sed|perl)\s+(?:-{1,2}[\w.=]+\s+)*(?:--in-?place|-[\w.]*i[\w.]*)"
+# `-i` в любом месте команды sed/perl; режим open — после `,` или `=`, перенос строки допустим
+WRITER = re.compile(r"\b(?:sed|perl)\b(?:'[^']*'|\"[^\"]*\"|[^;&|\n'\"])*?\s(?:--in-?place|-[a-zA-Z]*i)"
                     r"|\.(?:write_text|write_bytes)\s*\("
-                    r"|\bopen\s*\(.*?['\"][wax]['\"]")
+                    r"|\bopen\s*\((?:[^;()]|\([^()]*\)){0,200}?[,=]\s*['\"][wax][bt+]*['\"]")
+# текст heredoc и кавычек — не запуск команды
+HEREDOC = re.compile(r"(<<-?[ \t]*[\"']?(\w+)[^\n]*\n).*?^[ \t]*\2[ \t]*$", re.S | re.M)
+QUOTED = re.compile(r"'[^']*'|\"[^\"]*\"")
 SRC_PATH = re.compile(r"(?<![\w.-])[\w./~$-]*\.(?:" + "|".join(EXT) + r")(?!\w)")
 QUIET_PATH = re.compile(r"/(?:backlog|\.zstate|\.claude/handoff|scratchpad)/"
                         r"|^/(?:private/)?tmp/claude-")
@@ -138,7 +143,7 @@ def run():
         cmd = ti.get("command")
         if not isinstance(cmd, str):
             return
-        if DISPATCH_RUN.search(cmd):
+        if DISPATCH_RUN.search(QUOTED.sub("''", HEREDOC.sub(r"\1", cmd))):
             touch(mark)
             return
         paths = [t for t in REDIRECT.findall(cmd) + tee_targets(cmd) if is_src(t)]

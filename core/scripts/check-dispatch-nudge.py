@@ -197,6 +197,19 @@ try:
         silent(f"не исходник: Write {p}", "Write", {"file_path": p})
     silent("не исходник: NotebookEdit по .ipynb", "NotebookEdit", {"notebook_path": "n.ipynb"})
     silent("чужой инструмент", "Read", {"file_path": "a.py"})
+    for i, c in enumerate(("cat > h.md <<'E'\ndispatch . DF-1 h.md\nE", 'echo "(dispatch)"',
+                           "git commit -m 'x\ndispatch берёт замок'")):
+        sid = f"mention-{os.getpid()}-{i}"
+        silent(f"упоминание: {c!r}", "Bash", {"command": c}, sid=sid)
+        nudges(f"после упоминания {c!r} правка напоминает", "Edit", {"file_path": "a.py"}, sid=sid)
+    sid = f"heredoc-then-{os.getpid()}"
+    silent("запуск после heredoc", "Bash", {"command": "cat > h.md <<E\nx\nE\ndispatch . DF-1 h.md"}, sid=sid)
+    silent("после него правка молчит", "Edit", {"file_path": "a.py"}, sid=sid)
+    for c in ('echo "x -> a.py"', "grep -rn '=> a.py' .", "python3 -c \"print(open('a.py').read(), 'x')\""):
+        silent(f"не запись: {c}", "Bash", {"command": c})
+    for c in ("sed -e 's/a/b/' -i a.py", "sed 's|a|b|' -i a.py", "python3 -c \"open('a.py','wb')\"",
+              "python3 -c \"open('a.py','w+')\"", "python3 - <<E\nopen('a.py',\n 'w')\nE"):
+        nudges(f"запись: {c!r}", "Bash", {"command": c})
     for c in ('cat > "q.py" <<EOF', "echo x >> 'q.py'", 'echo x | tee "q.py"',
               f"cd {REPO}; echo x > q.py", f"cd {REPO}&& echo x > q.py"):
         nudges(f"запись: {c}", "Bash", {"command": c})
