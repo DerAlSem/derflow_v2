@@ -1,0 +1,102 @@
+#!/usr/bin/env bash
+# Закрыть задачу одной командой: bl-done → коммит названного → влитие.
+# Останавливается на первом отказе, называя сделанное и оставшееся; повторный
+# запуск после отказа не дублирует коммит, PR и заметку.
+#
+#   bl-close.sh <ID> -m "<сообщение коммита>" [--no-doc "<причина>"]
+#                  [--ff | --pr] [--push] -- <путь>...
+#
+# Коммитит только названные пути и файл задачи: правки чужих сессий в дереве
+# не трогает и называет. --ff и --pr — по CLAUDE.md проекта; без них есть
+# scripts/land.sh — идёт он. Ворктри, ветку и прод не трогает.
+set -euo pipefail
+
+id="${1:?нужен ID задачи}"; shift
+here="$(cd "$(dirname "$0")" && pwd)"
+top="$(git rev-parse --show-toplevel)"
+root="$(git worktree list --porcelain | sed -n '1s/^worktree //p')"
+msg=""; no_doc=(); land=""; push=""
+while [ $# -gt 0 ] && [ "$1" != -- ]; do
+  case "$1" in
+    -m) msg="${2:?нужен -m с сообщением коммита}"; shift 2 ;;
+    --no-doc) no_doc=(--no-doc "${2:?--no-doc требует причину}"); shift 2 ;;
+    --ff|--pr)
+      [ -z "$land" ] || { echo "bl-close.sh: влитие одно — --ff или --pr" >&2; exit 2; }
+      land="${1#--}"; shift ;;
+    --push) push=push; shift ;;
+    *) echo "bl-close.sh: не понял «$1» — пути идут после --" >&2; exit 2 ;;
+  esac
+done
+[ "${1:-}" = -- ] && shift
+if [ $# -eq 0 ] || [ -z "$msg" ]; then
+  echo 'bl-close.sh: нужно -m "<сообщение коммита>" -- <путь>...' >&2; exit 2
+fi
+if [ -n "$push" ] && [ "$land" = pr ]; then
+  echo "bl-close.sh: --push — только с --ff или без влития" >&2; exit 2
+fi
+
+did=""   # сделанные шаги, через запятую — для итоговой строки
+did_() { did="${did:+$did, }$1"; }
+landing() {  # шаг влития на данный момент: ff | pr | land.sh | пусто
+  case "$land" in
+    pr) echo pr ;;
+    ff)  # из самого корня вливать некуда
+      if [ "$top" != "$(git -C "$root" rev-parse --show-toplevel)" ]; then echo ff; fi ;;
+    "") # shortcut: цель develop зашита — рассчитано на gmb_v2; HEAD уже влит — пропуск
+      if [ -f "$top/scripts/land.sh" ] && ! git merge-base --is-ancestor HEAD origin/develop 2>/dev/null; then
+        echo land.sh
+      fi ;;
+  esac
+}
+rest() {  # «, <шаги>» — влитие и push, что ещё впереди; пусто, если их нет
+  local l; l="$(landing)"
+  [ -z "$push" ] || l="${l:+$l, }push"
+  [ -z "$l" ] || printf ', %s' "$l"
+}
+stop() {  # stop <оставшиеся шаги>: отказ шага → «сделано; осталось», код 1
+  echo "❌ сделано: ${did:-ничего}; осталось: $*" >&2; exit 1; }
+
+# 1. bl-done — всегда, даже если задача уже Done; отказы не обходятся.
+# Из корня дерева: путь к файлу задачи у него — от корня.
+(cd "$top" && bash "$here/bl-done.sh" "$id" ${no_doc[@]+"${no_doc[@]}"}) \
+  || stop "bl-done, коммит$(rest)"
+did_ bl-done
+
+# 2. Коммит названных путей и файла задачи; нечего коммитить — не ошибка.
+# Путь задачи в task view — от корня дерева, пути в аргументах — от cwd.
+task_path="$(cd "$top" && backlog task view "$id" --json | python3 -c '
+import json, os, sys
+p = json.load(sys.stdin)["task"]["path"]
+print(os.path.relpath(p) if os.path.isabs(p) else p)')"
+task_path="$top/$task_path"
+git add -- "$@" "$task_path" || stop "коммит$(rest)"
+if git diff --cached --quiet -- "$@" "$task_path"; then
+  echo "нечего коммитить — пропуск"
+else
+  git commit -m "$msg" -- "$@" "$task_path" || stop "коммит$(rest)"
+  did_ коммит
+fi
+if [ -n "$(git status --porcelain)" ]; then
+  echo "в дереве осталась грязь — не тронута:"; git status --porcelain | sed 's/^/   /'
+fi
+
+# 3. Влитие — ровно одно; решается после коммита: новый коммит тоже вливать
+case "$(landing)" in
+  pr)
+    git push -u origin HEAD || stop pr
+    state="$(gh pr view --json state --jq .state 2>/dev/null || true)"
+    [ -n "$state" ] || gh pr create --fill || stop pr
+    [ "$state" = MERGED ] || gh pr merge --merge || stop pr
+    did_ pr ;;
+  land.sh)
+    (cd "$top" && ./scripts/land.sh) || stop "land.sh${push:+, $push}"
+    did_ land.sh ;;
+  ff)
+    git -C "$root" merge --ff-only "$(git rev-parse HEAD)" || stop "ff${push:+, $push}"
+    did_ ff ;;
+esac
+if [ -n "$push" ]; then
+  git -C "$root" push || stop push
+  did_ push
+fi
+echo "✅ сделано: $did"
