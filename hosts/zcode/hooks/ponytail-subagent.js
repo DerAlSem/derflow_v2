@@ -8,8 +8,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const root = process.env.PONYTAIL_ROOT ||
-  path.join(os.homedir(), '.zcode/cli/plugins/marketplaces/ponytail');
+const root = path.join(os.homedir(), '.zcode/cli/plugins/marketplaces/ponytail');
 
 let input = '';
 let done = false;
