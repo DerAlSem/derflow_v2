@@ -30,9 +30,17 @@
 # «пропущено», в зачёт не идёт (⏭ в итоговой строке). Пути бандлов — свои
 # переменные ZCODE_SCHEMA_ZTUI и ZCODE_SCHEMA_DESKTOP.
 #
-# 🔴 ЗАМЕРЫ (28.11.2026, 43 укуса). Каждая строка — отдельный прогон:
+# 🔴 ЗАМЕРЫ (43 укуса). Каждая строка — отдельный прогон. 10.12.2026, эталон с 16
+# записями (DF-74):
 #
 #   zcode-hooks.py с правками ...................... ✅ 43 ❌  0
+#   мутация: --check молчит о недостающей ......... ✅ 32 ❌ 11   — красна и проба счёта «нет»
+#   мутация: install не правит hooks ............... ✅ 34 ❌  9   — красна и проба «install привёл matcher»
+#
+#   04.12–10.12.2026 стенд был красный (✅ 41 ❌ 2): DF-71 сняла второй слот
+#   PreToolUse, а фикстуре foreign он нужен; вернул слот Agent|Task.
+#
+#   28.11.2026, эталон с 13 записями:
 #   заглушка (exit 0, молчит) ...................... ✅  0 ❌ 43
 #   мутация: is_derflow → True ..................... ✅ 41 ❌  2   — глава «чужая запись», оба её укуса
 #   мутация: файл пересериализуется ................ ✅ 41 ❌  2   — «байты вне hooks»: правка и вставка ключа
@@ -225,12 +233,21 @@ def members(text):
     return out
 
 
+def unordered(hooks):
+    """hooks со слотами события в сорте: восстановленный слот build() ставит в конец."""
+    events = {e: sorted(s, key=lambda s: json.dumps(s, sort_keys=True))
+              for e, s in hooks["events"].items()}
+    return {**hooks, "events": events}
+
+
 cmd, a = sys.argv[1], sys.argv[3:]
 if cmd == "mk":
     open(a[1], "w").write(fixture(a[0]))
     os.chmod(a[1], 0o600)
 elif cmd == "hooks-eq-ref":
     sys.exit(0 if json.load(open(a[0])).get("hooks") == ref else 1)
+elif cmd == "hooks-eq-ref-unordered":
+    sys.exit(0 if unordered(json.load(open(a[0])).get("hooks")) == unordered(ref) else 1)
 elif cmd == "derflow-eq-ref":
     sys.exit(0 if stripped(json.load(open(a[0])).get("hooks")) == ref else 1)
 elif cmd == "members-same":
@@ -556,8 +573,8 @@ run --check
 is "matcher слота расходится: четыре его записи — четыре «иная … matcher …», код 1 (AC #3)" $?
 again matcher; cp -p "$C" "$ROOT/matcher.json"
 run; moved "$ROOT/matcher.json"
-{ [ "$rc" = 0 ] && fx hooks-eq-ref "$C"; }
-is "install привёл matcher к эталону (AC #4)" $?
+{ [ "$rc" = 0 ] && fx hooks-eq-ref-unordered "$C"; }
+is "install привёл matcher к эталону; восстановленный слот — в конце события (AC #4)" $?
 
 echo "=== лишняя запись derflow ==="
 
@@ -574,8 +591,8 @@ echo "=== нет ключа hooks ==="
 
 fixture nokey "$C"; cp -p "$C" "$ROOT/nokey.json"
 run --check
-{ [ "$rc" = 1 ] && [ "$(cnt нет)" = 13 ]; }
-is "13 «нет», код 1 (AC #3)" $?
+{ [ "$rc" = 1 ] && [ "$(cnt нет)" = 16 ]; }
+is "16 «нет», код 1 (AC #3)" $?
 again nokey
 run; moved "$ROOT/nokey.json"
 { [ "$rc" = 0 ] && fx hooks-eq-ref "$C" && fx members-same "$ROOT/nokey.json" "$C"; }

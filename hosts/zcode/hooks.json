@@ -27,6 +27,17 @@
               "timeout": 5
             }
           ]
+        },
+        {
+          "matcher": "startup|resume|clear|compact",
+          "hooks": [
+            {
+              "type": "command",
+              "command": "PLUGIN_DATA=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}\" node $HOME/.zcode/hooks/ponytail-activate.js",
+              "timeout": 15,
+              "statusMessage": "Ponytail: включаю режим"
+            }
+          ]
         }
       ],
       "UserPromptSubmit": [
@@ -56,6 +67,11 @@
               "type": "command",
               "command": "$HOME/.zcode/hooks/tariff-meter.py",
               "timeout": 10
+            },
+            {
+              "type": "command",
+              "command": "PLUGIN_DATA=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}\" node $HOME/.zcode/hooks/ponytail-mode-tracker.js",
+              "timeout": 10
             }
           ]
         }
@@ -69,6 +85,17 @@
               "command": "python3 $HOME/.claude/hooks/main-tree-guard.py",
               "timeout": 10,
               "statusMessage": "Сторож основного чекаута"
+            }
+          ]
+        },
+        {
+          "matcher": "Agent|Task",
+          "hooks": [
+            {
+              "type": "command",
+              "command": "PLUGIN_DATA=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}\" node $HOME/.zcode/hooks/ponytail-subagent.js",
+              "timeout": 10,
+              "statusMessage": "Ponytail: передаю правила сабагенту"
             }
           ]
         }
