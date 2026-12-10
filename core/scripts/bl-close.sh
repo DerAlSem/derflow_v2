@@ -35,6 +35,15 @@ if [ -n "$push" ] && [ "$land" = pr ]; then
   echo "bl-close.sh: --push — только с --ff или без влития" >&2; exit 2
 fi
 
+# Ствол — main, master или то, на что смотрит origin/HEAD.
+trunk() { [[ "$1" = main || "$1" = master || "origin/$1" = "$(git rev-parse --abbrev-ref origin/HEAD 2>/dev/null)" ]]; }
+if [ "$land" = pr ] && trunk "$(git branch --show-current)"; then
+  echo "bl-close.sh: --pr со ствола запушил бы мимо PR — нужна ветка задачи" >&2; exit 2
+fi
+if [ "$land" = ff ] && ! trunk "$(git -C "$root" branch --show-current)"; then
+  echo "bl-close.sh: в корне не ствол — --ff влил бы в чужую ветку" >&2; exit 2
+fi
+
 did=""   # сделанные шаги, через запятую — для итоговой строки
 did_() { did="${did:+$did, }$1"; }
 landing() {  # шаг влития на данный момент: ff | pr | land.sh | пусто
@@ -67,14 +76,27 @@ did_ bl-done
 task_path="$(cd "$top" && backlog task view "$id" --json | python3 -c '
 import json, os, sys
 p = json.load(sys.stdin)["task"]["path"]
-print(os.path.relpath(p) if os.path.isabs(p) else p)')"
+print(os.path.relpath(p) if os.path.isabs(p) else p)')" || stop "коммит$(rest)"
 task_path="$top/$task_path"
-git add -- "$@" "$task_path" || stop "коммит$(rest)"
-if git diff --cached --quiet -- "$@" "$task_path"; then
+# Удалённый и уже закоммиченный путь git add и commit не знают: без отсева повтор падал бы.
+add=("$task_path"); paths=("$task_path")
+for p in "$@"; do
+  if [ -e "$p" ] || [ -n "$(git ls-files -- "$p")" ]; then add+=("$p"); paths+=("$p")
+  elif [ -n "$(git ls-tree --name-only HEAD -- "$p")" ]; then paths+=("$p")  # удаление уже в индексе
+  else echo "пути нет — пропуск: $p"; fi
+done
+git add -- "${add[@]}" || stop "коммит$(rest)"
+if git diff --cached --quiet -- "${paths[@]}"; then
   echo "нечего коммитить — пропуск"
 else
-  git commit -m "$msg" -- "$@" "$task_path" || stop "коммит$(rest)"
+  git commit -m "$msg" -- "${paths[@]}" || stop "коммит$(rest)"
   did_ коммит
+fi
+# bl-done довольствуется и грязной докой: она обязана уехать вместе с задачей.
+if [ ${#no_doc[@]} -eq 0 ] && [ -n "$(git -C "$top" status --porcelain -- backlog/docs)" ] \
+  && ! comm -12 <(git log -n 300 --format=%H -- "$task_path" | sort) \
+       <(git -C "$top" log -n 300 --format=%H -- backlog/docs | sort) | grep . >/dev/null; then
+  stop "коммит доки (назови её после --)$(rest)"
 fi
 if [ -n "$(git status --porcelain)" ]; then
   echo "в дереве осталась грязь — не тронута:"; git status --porcelain | sed 's/^/   /'
@@ -84,9 +106,12 @@ fi
 case "$(landing)" in
   pr)
     git push -u origin HEAD || stop pr
-    state="$(gh pr view --json state --jq .state 2>/dev/null || true)"
-    [ -n "$state" ] || gh pr create --fill || stop pr
-    [ "$state" = MERGED ] || gh pr merge --merge || stop pr
+    # gh pr view отдаёт и прежний PR ветки: годится открытый или влитый ровно этим HEAD
+    state="$(gh pr view --json state,headRefOid --jq '.state+" "+.headRefOid' 2>/dev/null || true)"
+    if [ "$state" != "MERGED $(git rev-parse HEAD)" ]; then
+      [[ "$state" = OPEN* ]] || gh pr create --fill || stop pr
+      gh pr merge --merge || stop pr
+    fi
     did_ pr ;;
   land.sh)
     (cd "$top" && ./scripts/land.sh) || stop "land.sh${push:+, $push}"
@@ -96,7 +121,9 @@ case "$(landing)" in
     did_ ff ;;
 esac
 if [ -n "$push" ]; then
-  git -C "$root" push || stop push
+  # без --ff пушить надо ветку, куда коммитили, а не корень
+  if [ "$land" = ff ]; then git -C "$root" push || stop push
+  else git -C "$top" push || stop push; fi
   did_ push
 fi
 echo "✅ сделано: $did"

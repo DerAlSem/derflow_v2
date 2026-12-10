@@ -54,7 +54,8 @@ fi
 if [ "${2:-}" = "--no-doc" ]; then
   why="${3:?--no-doc требует причину}"
   # Повторный запуск (bl-close.sh после отказа влития) не дублирует заметку.
-  grep -qxF "Дока не менялась: $why" "$task_path" \
+  # не grep -xF: пустая строка многострочной причины совпала бы с любой
+  [[ "$(cat "$task_path")" == *"Дока не менялась: $why"* ]] \
     || backlog task edit "$id" --append-notes "Дока не менялась: $why" \
     --plain >/dev/null
 elif ! doc_touched; then

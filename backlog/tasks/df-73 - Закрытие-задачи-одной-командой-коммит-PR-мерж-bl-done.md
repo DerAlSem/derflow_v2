@@ -1,11 +1,11 @@
 ---
 id: DF-73
 title: 'Закрытие задачи одной командой: коммит, PR, мерж, bl-done'
-status: In Progress
+status: Done
 assignee:
   - '@glm'
 created_date: '2026-12-10T05:40:06Z'
-updated_date: '2026-12-10T07:50:17Z'
+updated_date: '2026-12-10T09:25:10Z'
 labels: []
 dependencies: []
 priority: medium
@@ -39,4 +39,15 @@ core/scripts/bl-close.sh <ID> -m <msg> [--no-doc why] [--ff|--pr] [--push] -- <�
 AC#1, разведка GLM 10.12 (транскрипты с 01.12): 190 закрытий, 9 проектов; медиана ходов цепочки 2-3 (sms-gate 5, ZCode 5), 42-97k взвешенных токенов. gmb_v2: be→bl-done→add→commit→land.sh из ворктри; mprz: …→push→gh pr create→merge --merge; derharness/docflow-kanban: …→commit из корня; derflow: →ff в корне. Полный отчёт: stands/df73/reports/DF-73.md (вне git).
 
 10.12 МСК: реализация в ветке df73-close (b51c78b, 8ee66e8), close-bite 76/0 прогнан штабом. Осталось: /code-review диффа; дока capability; --final-summary; bl-done; ff в main из корня; после влития ./install.sh из корня (--check из ворктри показывает дрейф — ожидаемо по путям; отдельно 'kimi-work: skills/docflow отстал'). Push — по слову владельца.
+
+10.12 МСК: /code-review medium — 7 important + 3 nit. Important исправлены (удалённые пути при повторе, старый PR ветки, ствол для --pr/--ff, --push из ворктри, забытая дока, многострочная причина), nit «сделано/осталось» тоже; close-bite 86/0. Два nit оставлены: land.sh в «осталось» на свежем ворктри и зашитый origin/develop (shortcut).
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Ждёт тебя: push main (по слову владельца).
+НЕ проверено: bl-close.sh с настоящими gh и land.sh — только заглушки; риск проявится на первом закрытии в mprz и gmb_v2.
+Сделано: core/scripts/bl-close.sh + close-bite.sh (86/0), повтор без дублей заметки в bl-done.sh, docflow «7. Закрыть», дока doc-18; задача закрыта и влита самим bl-close.sh --ff.
+Найдено: ревью дало 7 дефектов скрипта, исправлены; dispatch-nudge ложно срабатывает на имя land.sh внутри heredoc хендоффа; install.sh --check сообщает, что kimi-work skills/docflow отстал от core.
+<!-- SECTION:FINAL_SUMMARY:END -->

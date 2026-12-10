@@ -64,11 +64,12 @@ echo "gh $*" >> "$s/gh.log"
 case "$1 $2" in
   "pr view")
     [ -f "$s/pr-created" ] || { echo "no pull requests found for branch" >&2; exit 1; }
-    if [ -f "$s/pr-merged" ]; then echo MERGED; else echo OPEN; fi ;;
-  "pr create") : > "$s/pr-created"; echo "https://stub.invalid/owner/repo/pull/1" ;;
+    if [ -f "$s/pr-merged" ]; then echo "MERGED $(cat "$s/pr-merged")"
+    else echo "OPEN $("$CLOSE_BITE_GIT" rev-parse HEAD)"; fi ;;
+  "pr create") : > "$s/pr-created"; rm -f "$s/pr-merged"; echo "https://stub.invalid/owner/repo/pull/1" ;;
   "pr merge")
     if [ -f "$s/merge-blocked" ]; then echo "X merges are temporarily disabled" >&2; exit 1; fi
-    : > "$s/pr-merged"; echo "✓ Merged pull request #1" ;;
+    "$CLOSE_BITE_GIT" rev-parse HEAD > "$s/pr-merged"; echo "✓ Merged pull request #1" ;;
   *) echo "gh-заглушка: не умею: $*" >&2; exit 1 ;;
 esac
 STUB
@@ -107,7 +108,7 @@ push_dir() { [ -f "$(st "$1" push.log)" ] && sed -n 's/^push dir=\(.*\) branch=.
 why="доке нечего добавить: только скрипт"
 
 # ── A. Успех: отказ bl-done → готова → --pr; чужая грязь; повтор; подкаталог ──
-A="$(mkrepo a)"; task="$(json "$A" path)"; n="$(commits "$A")"
+A="$(mkrepo a)"; git -C "$A" checkout -q -b br; task="$(json "$A" path)"; n="$(commits "$A")"
 echo стало > "$A/code.txt"; echo чужая правка > "$A/foreign.txt"; echo лишний > "$A/untracked.txt"
 run "$A" -- TASK-1 -m "TASK-1: код" --pr -- code.txt
 [ "$rc" -ne 0 ]; is "A1 bl-done отказал: код ≠ 0" $?
@@ -131,16 +132,16 @@ is "A2 чужая правка осталась грязной в дереве" 
 re '^ +M foreign\.txt$'; is "A2 чужая правка названа в выводе" $?
 { git -C "$A" diff --quiet HEAD -- "$task" && grep -qx 'status: Done' "$A/$task"; }
 is "A2 закоммичен файл задачи, уже Done" $?
-[ "$(gh_log "$A")" = "gh pr view --json state --jq .state|gh pr create --fill|gh pr merge --merge|" ]
+[ "$(gh_log "$A")" = 'gh pr view --json state,headRefOid --jq .state+" "+.headRefOid|gh pr create --fill|gh pr merge --merge|' ]
 is "A2 PR: не нашёл → создал → влил, ровно по разу" $?
-[ "$(git -C "$A.git" rev-parse main)" = "$(git -C "$A" rev-parse HEAD)" ]; is "A2 push дошёл до origin" $?
+[ "$(git -C "$A.git" rev-parse br)" = "$(git -C "$A" rev-parse HEAD)" ]; is "A2 push дошёл до origin" $?
 
 run "$A" -- TASK-1 -m "TASK-1: код" --pr -- code.txt "$doc"
 [ "$rc" -eq 0 ]; is "A3 повтор на закрытой: код 0" $?
 line '✅ сделано: bl-done, pr'; is "A3 повтор: коммит пропущен, PR учтён" $?
 has 'нечего коммитить — пропуск'; is "A3 нечего коммитить — не ошибка" $?
 [ "$(commits "$A")" = "$((n + 1))" ]; is "A3 второго коммита нет" $?
-[ "$(gh_log "$A")" = "gh pr view --json state --jq .state|gh pr create --fill|gh pr merge --merge|gh pr view --json state --jq .state|" ]
+[ "$(gh_log "$A")" = 'gh pr view --json state,headRefOid --jq .state+" "+.headRefOid|gh pr create --fill|gh pr merge --merge|gh pr view --json state,headRefOid --jq .state+" "+.headRefOid|' ]
 is "A3 второго PR и второго слияния нет" $?
 
 echo ещё > "$A/sub/b.txt"
@@ -165,7 +166,7 @@ run "$A" -- TASK-1 -m "TASK-1: код" code.txt
 [ "$(commits "$A")" = "$n2" ]; is "A5 ошибки синтаксиса ничего не коммитят" $?
 
 # ── B. Отказ влития → повторный запуск без второго коммита и второго PR ──
-B="$(mkrepo b)"; task_b="$(json "$B" path)"; ready "$B"; n="$(commits "$B")"
+B="$(mkrepo b)"; git -C "$B" checkout -q -b br; task_b="$(json "$B" path)"; ready "$B"; n="$(commits "$B")"
 echo стало > "$B/code.txt"; mkdir -p "$(dirname "$(st "$B" x)")"; : > "$(st "$B" merge-blocked)"
 run "$B" -- TASK-1 -m "TASK-1: код" --no-doc "$why" --pr -- code.txt
 [ "$rc" -ne 0 ]; is "B1 слияние отказало: код ≠ 0" $?
@@ -265,6 +266,41 @@ run "$D" -- TASK-1 -m "TASK-1: ещё" --no-doc "$why" --push -- code.txt
 line '✅ сделано: bl-done, land.sh, push'; is "D3 повтор: без второго коммита, довлито и отправлено" $?
 [ "$(commits "$D")" = "$((n + 2))" ]; is "D3 второго коммита нет" $?
 [ "$(push_n "$D")" = 2 ]; is "D3 push ушёл — второй раз не повторяется" $?
+
+# ── E. Находки ревью: удаление, старый PR, ствол, push, забытая дока ──
+E="$(mkrepo e)"; git -C "$E" checkout -q -b br; ready "$E"; : > "$E/new.txt"
+mkdir -p "$(dirname "$(st "$E" x)")"; : > "$(st "$E" merge-blocked)"
+rm "$E/foreign.txt"; git -C "$E" mv code.txt moved.txt
+run "$E" -- TASK-1 -m "TASK-1: удаление" --no-doc "$why" --pr -- foreign.txt code.txt moved.txt
+line '❌ сделано: bl-done, коммит; осталось: pr'; is "E1 удаление и git mv коммитятся с первого раза" $?
+[ -z "$(git -C "$E" ls-files foreign.txt code.txt)" ]; is "E1 удалённого в индексе нет" $?
+rm "$(st "$E" merge-blocked)"
+run "$E" -- TASK-1 -m "TASK-1: удаление" --no-doc "$why" --pr -- foreign.txt code.txt moved.txt
+line '✅ сделано: bl-done, pr'; is "E1 повтор после отказа не падает на удалённом пути" $?
+echo ещё > "$E/moved.txt"
+run "$E" -- TASK-1 -m "TASK-1: после PR" --no-doc "$why" --pr -- moved.txt
+{ line '✅ сделано: bl-done, коммит, pr' && [ "$(grep -c '^gh pr create' "$(st "$E" gh.log)")" = 2 ] \
+  && [ "$(cat "$(st "$E" pr-merged)")" = "$(git -C "$E" rev-parse HEAD)" ]; }
+is "E2 прежний PR влит — новый коммит получает новый PR" $?
+n="$(commits "$E")"; git -C "$E" checkout -q main
+run "$E" -- TASK-1 -m x --pr -- code.txt
+{ [ "$rc" -eq 2 ] && has 'мимо PR'; }; is "E3 --pr со ствола: код 2" $?
+git -C "$E" checkout -q br
+run "$E" -- TASK-1 -m x --ff -- moved.txt
+{ [ "$rc" -eq 2 ] && has 'не ствол'; }; is "E4 --ff при ветке в корне: код 2" $?
+git -C "$E" checkout -q main; git -C "$E" worktree add -q "$E-wt" br; git -C "$E" push -q origin main 2>/dev/null || true
+git -C "$E-wt" config push.default current; echo wt > "$E-wt/moved.txt"
+run "$E-wt" -- TASK-1 -m "TASK-1: push" --no-doc "$why" --push -- moved.txt
+[ "$(grep -c "dir=$E branch=main" "$(st "$E" push.log)")" = 0 ]; is "E5 --push из ворктри не пушит ветку корня" $?
+
+F="$(mkrepo f)"; ready "$F"; echo стало > "$F/code.txt"
+(cd "$F" && backlog doc create "сшивка" --plain >/dev/null) || fail "F фикстура: дока"
+run "$F" -- TASK-1 -m "TASK-1: код" -- code.txt
+line '❌ сделано: bl-done, коммит; осталось: коммит доки (назови её после --)'; is "F1 забытая дока: отказ до влития" $?
+run "$F" -- TASK-1 -m "TASK-1: код" -- code.txt "backlog/docs/doc-1 - сшивка.md"
+[ "$rc" -eq 0 ]; is "F2 с названной докой проходит" $?
+run "$F" -- TASK-1 -m "TASK-1: код" --no-doc $'первое\n\nвторое' -- code.txt
+grep -q 'второе' "$F/$(json "$F" path)"; is "F3 причина с пустой строкой записана" $?
 
 printf 'close-bite: ✅ %d ❌ %d\n' "$ok" "$bad"
 [ "$bad" -eq 0 ]
