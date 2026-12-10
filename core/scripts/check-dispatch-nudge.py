@@ -197,6 +197,15 @@ try:
         silent(f"не исходник: Write {p}", "Write", {"file_path": p})
     silent("не исходник: NotebookEdit по .ipynb", "NotebookEdit", {"notebook_path": "n.ipynb"})
     silent("чужой инструмент", "Read", {"file_path": "a.py"})
+    for c in ('cat > "q.py" <<EOF', "echo x >> 'q.py'", 'echo x | tee "q.py"',
+              f"cd {REPO}; echo x > q.py", f"cd {REPO}&& echo x > q.py"):
+        nudges(f"запись: {c}", "Bash", {"command": c})
+    silent("нераскрытая переменная в цели", "Bash", {"command": "echo x > $NOPE_DF72/t.py"})
+    for i, c in enumerate(("FOO=1 dispatch . DF-1 h.md", "nohup dispatch . DF-1 h.md",
+                           "timeout 600 dispatch . DF-1 h.md")):
+        sid = f"wrap-{os.getpid()}-{i}"
+        silent(f"запуск: {c}", "Bash", {"command": c}, sid=sid)
+        silent(f"после «{c}» правка молчит", "Edit", {"file_path": "a.py"}, sid=sid)
 
     # --- мусорный вход и своя ошибка — молча, код 0 --------------------------
     for what, raw in (("не JSON", "мусор"), ("пустой stdin", ""), ("JSON-массив", "[]")):

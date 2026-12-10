@@ -37,9 +37,10 @@ import json, os, re, shlex, shutil, subprocess, sys
 MARK_DIR = os.path.expanduser("~/.claude/tmp/dispatch-nudge")
 EXT = ("py js mjs cjs ts tsx jsx vue svelte go rs rb php java kt swift c h cc cpp hpp "
        "cs css scss html sql sh bash zsh lua dart").split()
-DISPATCH_RUN = re.compile(r"(?:^|[;&|(\n])\s*(?:[\w.@%+=~$-]+/)?dispatch\b")
+DISPATCH_RUN = re.compile(r"(?:^|[;&|(\n])\s*(?:(?:\w+=\S*|nohup|env|time|exec|timeout\s+\S+)\s+)*"
+                          r"(?:[\w.@%+=~$-]+/)?dispatch\b")
 # `2>` и `>&2` — не запись в файл
-REDIRECT = re.compile(r"(?<![\d<>])>{1,2}\|?\s*([^\s;&|<>()`\"']+)")
+REDIRECT = re.compile(r"(?<![\d<>])>{1,2}\|?\s*[\"']?([^\s;&|<>()`\"']+)")
 TEE = re.compile(r"\btee\s+([^;&|\n]*)")
 WRITER = re.compile(r"\b(?:sed|perl)\s+(?:-{1,2}[\w.=]+\s+)*(?:--in-?place|-[\w.]*i[\w.]*)"
                     r"|\.(?:write_text|write_bytes)\s*\("
@@ -57,7 +58,7 @@ def is_src(p):
 
 
 def abspath(p, base):
-    p = os.path.expanduser(p)
+    p = os.path.expandvars(os.path.expanduser(p))
     return os.path.realpath(p if os.path.isabs(p) else os.path.join(base, p))
 
 
@@ -115,7 +116,8 @@ def nudge(mark, full):
 
 def tee_targets(cmd):
     """Файлы tee — всё после опций: цель видна, в переменную её не спрятать."""
-    return [t for m in TEE.finditer(cmd) for t in m.group(1).split() if not t.startswith("-")]
+    return [t.strip("\"'") for m in TEE.finditer(cmd) for t in m.group(1).split()
+            if not t.startswith("-")]
 
 
 def run():
@@ -142,7 +144,7 @@ def run():
         paths = [t for t in REDIRECT.findall(cmd) + tee_targets(cmd) if is_src(t)]
         if WRITER.search(cmd):
             paths += SRC_PATH.findall(cmd)
-        m = re.match(r"\s*cd\s+(\"[^\"]+\"|'[^']+'|\S+)", cmd)
+        m = re.match(r"\s*cd\s+(\"[^\"]+\"|'[^']+'|[^\s;&|]+)", cmd)
         if m:  # `cd <путь>` в начале команды важнее cwd события: правка идёт из ворктри
             d = abspath(shlex.split(m.group(1))[0], cwd)
             base = d if os.path.isdir(d) else cwd
@@ -156,7 +158,7 @@ def run():
 
     for p in paths:
         full = abspath(p, base)
-        if not quiet(full):
+        if "$" not in full and not quiet(full):  # нераскрытая переменная — цель неизвестна
             nudge(mark, full)
             return
 

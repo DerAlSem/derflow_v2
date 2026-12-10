@@ -3,10 +3,11 @@ id: DF-72
 title: >-
   Хук: первая правка исходников в сессии без dispatch напоминает отдать
   реализацию и разведку GLM
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@glm'
 created_date: '2026-12-10T05:40:03Z'
-updated_date: '2026-12-10T05:42:51Z'
+updated_date: '2026-12-10T05:42:59Z'
 labels: []
 dependencies: []
 priority: high
