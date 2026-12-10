@@ -1,9 +1,11 @@
 ---
 id: DF-73
 title: 'Закрытие задачи одной командой: коммит, PR, мерж, bl-done'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@glm'
 created_date: '2026-12-10T05:40:06Z'
+updated_date: '2026-12-10T06:45:17Z'
 labels: []
 dependencies: []
 priority: medium
@@ -18,9 +20,21 @@ ordinal: 76000
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Снята фактическая цепочка закрытия по проектам и число ходов на неё
+- [x] #1 Снята фактическая цепочка закрытия по проектам и число ходов на неё
 - [ ] #2 Одна команда проходит цепочку и останавливается на первом отказе, называя сделанное и оставшееся
 - [ ] #3 Повторный запуск после отказа не дублирует коммит и PR
 - [ ] #4 Отказы bl-done (AC, DoD, пустой final-summary) не обходятся
 - [ ] #5 docflow зовёт скрипт вместо ручной цепочки
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+core/scripts/bl-close.sh <ID> -m <msg> [--no-doc why] [--ff|--pr] [--push] -- <пути>: bl-done → commit только названных путей и файла задачи → land.sh (если есть) | --pr | --ff. Нового конфига нет: land.sh определяется по файлу, остальное — флагом по CLAUDE.md проекта. Ворктри и прод не трогает.
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+AC#1, разведка GLM 10.12 (транскрипты с 01.12): 190 закрытий, 9 проектов; медиана ходов цепочки 2-3 (sms-gate 5, ZCode 5), 42-97k взвешенных токенов. gmb_v2: be→bl-done→add→commit→land.sh из ворктри; mprz: …→push→gh pr create→merge --merge; derharness/docflow-kanban: …→commit из корня; derflow: →ff в корне. Полный отчёт: stands/df73/reports/DF-73.md (вне git).
+<!-- SECTION:NOTES:END -->
