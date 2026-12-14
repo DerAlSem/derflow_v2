@@ -71,7 +71,7 @@ ZCode не довезёт.
 безвредна. Стенд — bl-wake-bite.sh, обёртку держит check-hook-emit.py.
 
 Скрипт исполняет пробы из файлов задач — это код из ТВОЕГО репозитория,
-та же модель доверия, что у `waiting.py`.
+та же модель доверия, что у прежнего реестра `waiting.py`.
 """
 import datetime, json, os, re, subprocess, sys, time
 from collections import Counter

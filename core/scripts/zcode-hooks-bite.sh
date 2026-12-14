@@ -9,7 +9,7 @@
 #
 # Зачем в репозитории, а не в скрэтчпаде, и три правила укуса (отрицательное
 # спаяно с положительным; искомое не встречается в фикстуре и путях стенда;
-# заглушка обязана краснеть) — в шапке waiting-bite.sh. Действуют и здесь.
+# заглушка обязана краснеть) — в skills/derflow/archive/bite-rule.md. Действуют и здесь.
 # «Файл не тронут» само по себе зелёно и заглушке, поэтому каждый укус несёт
 # половину, которую даёт только настоящий хелпер: «файл изменился как ждём»
 # или флаг changed («стенд за прогон правил файл стенда»).
@@ -569,8 +569,8 @@ echo "=== расходится matcher ==="
 
 fixture matcher "$C"
 run --check
-{ [ "$rc" = 1 ] && [ "$(cnt иная)" = 4 ] && [ "$(printf '%s\n' "$out" | grep -c -E '^ +иная +.*matcher:')" = 4 ]; }
-is "matcher слота расходится: четыре его записи — четыре «иная … matcher …», код 1 (AC #3)" $?
+{ [ "$rc" = 1 ] && [ "$(cnt иная)" = 3 ] && [ "$(printf '%s\n' "$out" | grep -c -E '^ +иная +.*matcher:')" = 3 ]; }
+is "matcher слота расходится: три его записи — три «иная … matcher …», код 1 (AC #3)" $?
 again matcher; cp -p "$C" "$ROOT/matcher.json"
 run; moved "$ROOT/matcher.json"
 { [ "$rc" = 0 ] && fx hooks-eq-ref-unordered "$C"; }
@@ -591,8 +591,8 @@ echo "=== нет ключа hooks ==="
 
 fixture nokey "$C"; cp -p "$C" "$ROOT/nokey.json"
 run --check
-{ [ "$rc" = 1 ] && [ "$(cnt нет)" = 16 ]; }
-is "16 «нет», код 1 (AC #3)" $?
+{ [ "$rc" = 1 ] && [ "$(cnt нет)" = 15 ]; }
+is "15 «нет», код 1 (AC #3)" $?
 again nokey
 run; moved "$ROOT/nokey.json"
 { [ "$rc" = 0 ] && fx hooks-eq-ref "$C" && fx members-same "$ROOT/nokey.json" "$C"; }

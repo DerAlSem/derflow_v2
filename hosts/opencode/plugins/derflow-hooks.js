@@ -69,10 +69,10 @@ export default {
           await dbg("nowake prompt (command), дельта пропущена")
           return
         }
-        // Первый промпт сессии ≈ SessionStart: дельта отложки уходит в контекст.
+        // Первый промпт сессии ≈ SessionStart: дельта будильника отложки уходит в контекст.
         if (!woken.has(sid)) {
           woken.add(sid)
-          const wake = await run(`python3 ${HOME}/.claude/scripts/waiting.py wake`)
+          const wake = await run(`python3 ${HOME}/.claude/scripts/bl-wake.py`)
           const delta = wake.out.trim()
           if (delta) {
             const text = (event.prompt.text ?? "").concat(`\n\n[derflow wake]\n${delta}`)

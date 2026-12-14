@@ -109,35 +109,6 @@ try:
               {"CANON_DRIFT_SKILLDIR": D2}, allow_empty=True)
     os.unlink(transcript)
 
-    # --- waiting wake: созревшая строка на стендовом доме ---------------------
-    W = os.path.join(tmp, "waiting")
-    repo = os.path.join(W, "dev", "repo1")
-    box = os.path.join(repo, ".claude", "waiting")
-    os.makedirs(box)
-    subprocess.run(["git", "init", "-q", repo], check=True)
-    open(os.path.join(W, "waiting-roots.txt"), "w").write(os.path.join(W, "dev") + "\n")
-    open(os.path.join(box, "20261101-01.md"), "w", encoding="utf-8").write(
-        "---\n"
-        "title: \"стендовая строка ради проверки обёртки\"\n"
-        "state: waiting\n"
-        "review_by: 2026-11-05\n"
-        "stamped_at: 2026-11-01\n"
-        "entry: none\n"
-        "host: none\n"
-        "cwd: none\n"
-        "probe: none\n"
-        "ripe_match: none\n"
-        "ripe_when: \"никогда — строка стендовая\"\n"
-        "sample: none\n"
-        "---\n\nСтенд check-hook-emit.\n")
-    # cwd=repo в ОБОИХ прогонах: с ним порядок «этот репозиторий» один и тот же
-    # в plain (cwd процесса) и в zcode (ZCODE_PROJECT_DIR) — иначе равенство
-    # текстов ломалось бы на различии заголовков, а не на проводке.
-    both_ways("waiting wake: дельта — JSON, порядок «этот репозиторий»",
-              os.path.join(SC, "waiting.py"), {}, {"WAITING_HOME": W,
-              "ZCODE_PROJECT_DIR": repo}, cwd=repo, args=("wake",),
-              absent="другие ящики")
-
     # --- bl-wake: будильник отложки — строка счёта и молчание вне docflow -------
     R = os.path.join(tmp, "blwake")
     os.makedirs(os.path.join(R, "backlog"))

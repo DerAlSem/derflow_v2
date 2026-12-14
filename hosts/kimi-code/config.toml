@@ -16,7 +16,7 @@
 #   Stop, SubagentStop, Notification, PreCompact и др.
 #
 # Набор — адаптация hosts/claude/settings.json.
-# ⚠️ Совместимость скриптов с payload kimi проверена частично: waiting.py,
+# ⚠️ Совместимость скриптов с payload kimi проверена частично: bl-wake.py,
 # canon-budget.py, stale-root.py stdin почти не читают; context-meter.py и
 # canon-drift.py знают контракты Claude/ZCode и под kimi могут молчать или
 # ошибаться (fail-open) — ветка под kimi для них не написана (09.11.2026).
@@ -24,7 +24,7 @@
 [[hooks]]
 event = "SessionStart"
 matcher = "startup|resume"
-command = "python3 $HOME/.claude/scripts/waiting.py wake"
+command = "python3 $HOME/.claude/scripts/bl-wake.py"
 timeout = 5
 
 [[hooks]]
