@@ -1,10 +1,10 @@
 ---
 id: DF-75
 title: 'Снять реестр отложки waiting.py: скрипты, хук, глава в CLAUDE.md, тесты'
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-14T18:39:48Z'
-updated_date: '2026-12-14T18:42:28Z'
+updated_date: '2026-12-14T18:51:03Z'
 labels: []
 dependencies: []
 ordinal: 78000
@@ -18,9 +18,9 @@ ordinal: 78000
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 waiting.py, waiting-bite.sh, _waiting.md удалены; на них нет живых ссылок
-- [ ] #2 install.sh --check зелёный, хук waiting wake снят из эталона settings
-- [ ] #3 bl-migrate.py и check-hook-emit.py работают без waiting.py
+- [x] #1 waiting.py, waiting-bite.sh, _waiting.md удалены; на них нет живых ссылок
+- [x] #2 install.sh --check зелёный, хук waiting wake снят из эталона settings
+- [x] #3 bl-migrate.py и check-hook-emit.py работают без waiting.py
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -35,3 +35,15 @@ ordinal: 78000
 6. Прогон: build.py, install.sh --check, check-hook-emit.py, bl-wake-bite.sh, zcode-hooks-bite.sh.
 Шаг 2, отдельно и по слову владельца: строки <repo>/.claude/waiting/*.md и каталог ~/.claude/waiting-cache.
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Дока не менялась: реестр снят, поведение в docflow не менялось
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Ждёт тебя: шаг 2 — строки <repo>/.claude/waiting/*.md и каталог ~/.claude/waiting-cache (все живые перенесены в Backlog). НЕ проверено: плагин opencode и kimi-code/kimi-work на деле, правка только по тексту. Сделано: waiting.py, waiting-bite.sh, _waiting.md сняты; хуки убраны во всех хостах; канон правила укуса в archive/bite-rule.md; install.sh --check зелёный; check-hook-emit, bl-wake-bite, close-bite, install-bite, zcode-hooks-bite зелёные (43/0).
+<!-- SECTION:FINAL_SUMMARY:END -->
