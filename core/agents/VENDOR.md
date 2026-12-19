@@ -121,12 +121,16 @@
 - **Обновить:**
   ```
   R=jakubkrehel/make-interfaces-feel-better
-  for f in SKILL.md typography.md surfaces.md animations.md performance.md icons.md; do
+  for f in SKILL.md feedback.md interactions.md review.md typography.md surfaces.md animations.md performance.md icons.md; do
     gh api repos/$R/contents/skills/make-interfaces-feel-better/$f --jq '.content' \
       | base64 -d > skills/make-interfaces-feel-better/$f
   done
   ```
+  После копирования вернуть во фронтматтер `SKILL.md` локальную строку
+  `disable-model-invocation: true` (скилл скрыт из листинга нарочно).
   Старая версия всегда достаётся из git — перезапись обратима.
+- **Обновлено до апстрима 2026-12-19** (DF-78): апстрим переписан 18.12 (#11),
+  `SKILL.md` 11818b → 4470b, новые `feedback.md`, `interactions.md`, `review.md`.
 
 ---
 
