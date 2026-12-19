@@ -1,12 +1,13 @@
 ---
 id: DF-85
 title: 'Доки актуализировать: doc-3, doc-7, doc-9 и ссылки на снятые скрипты'
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-19T19:22:51Z'
-updated_date: '2026-12-19T19:27:45Z'
+updated_date: '2026-12-19T19:28:00Z'
 field_updated_at:
-  content: '2026-12-19T19:27:45.477Z'
+  content: '2026-12-19T19:27:59.230Z'
+  status: '2026-12-19T19:28:00.149Z'
 labels: []
 dependencies: []
 ordinal: 88000
@@ -15,6 +16,9 @@ workflow_history:
     status: To Do
   - at: '2026-12-19T19:27:43Z'
     checked: {ac: [1, 2, 3]}
+  - at: '2026-12-19T19:28:00Z'
+    from: To Do
+    status: Done
 ---
 
 ## Description
@@ -29,6 +33,12 @@ workflow_history:
 - [x] #2 V2.md, models.md, plans/glm-pilot.md не называют снятое живым
 - [x] #3 check.py без новых находок (42 как до правки)
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Дока не менялась: доки и есть работа
+<!-- SECTION:NOTES:END -->
 
 ## Final Summary
 
