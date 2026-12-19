@@ -9,8 +9,7 @@
 
 HOME, репозиторий и PATH — во временном каталоге: в PATH только git и (если
 не сказано иное) фальшивый dispatch. У каждой пробы своя сессия, кроме проб
-защёлки «раз за сессию». DERFLOW_HOST и GIT_* сессии, где идёт прогон, до
-хука не доезжают: в GLM-сессии хук молчит по контракту, стенд — нет.
+защёлки «раз за сессию». GIT_* сессии, где идёт прогон, до хука не доезжают.
 """
 import json, os, shutil, subprocess, sys, tempfile
 
@@ -183,9 +182,6 @@ try:
     nudges("с dispatch в PATH та же правка — напоминание", "Edit", {"file_path": "a.py"})
     silent("субагент (agent_id)", "Edit", {"file_path": "a.py"}, agent_id="a1")
     silent("субагент (agent_id), Bash-запись", "Bash", {"command": "echo x > b.py"}, agent_id="a1")
-    silent("DERFLOW_HOST=glm", "Edit", {"file_path": "a.py"}, env={"DERFLOW_HOST": "glm"})
-    silent("DERFLOW_HOST=glm, Bash-запись", "Bash", {"command": "echo x > b.py"},
-           env={"DERFLOW_HOST": "glm"})
 
     # --- чтения и не-исходники молчат -----------------------------------------
     for c in ("cat a.py", "grep -n x a.py", "cat a.py 2>/dev/null", "python3 a.py > out.txt",

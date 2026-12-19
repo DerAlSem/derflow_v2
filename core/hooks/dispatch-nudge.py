@@ -24,7 +24,7 @@ Bash: `> f`, `>> f`, `tee [-a] f` (смотрим на цель), `sed -i`, `per
 Молчит: путь в `backlog/`, `.claude/handoff/`, `.zstate/`, `/tmp/claude-*`,
 `scratchpad/`; файл вне git-репозитория; в корне репо CLAUDE.md со строкой
 «исполнитель: нет» (с начала строки, можно с маркером списка); `dispatch` не
-найден в PATH; субагент (agent_id); DERFLOW_HOST=glm — там сессия сама исполнитель.
+найден в PATH; субагент (agent_id).
 
 Не закрывает: запись из запущенной программы (`python3 gen.py`, make), `git apply`,
 `patch`, `cp`, `mv` и путь,
@@ -127,7 +127,7 @@ def tee_targets(cmd):
 
 def run():
     ev = json.load(sys.stdin)
-    if os.environ.get("DERFLOW_HOST") == "glm" or not shutil.which("dispatch"):
+    if not shutil.which("dispatch"):
         return
     if not isinstance(ev, dict) or ev.get("agent_id") or \
             ev.get("hook_event_name", "PreToolUse") != "PreToolUse":
