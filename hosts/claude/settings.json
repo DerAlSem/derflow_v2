@@ -9,7 +9,9 @@
       "Bash(ssh dell-lan:*)",
       "Bash(ssh dell-win:*)"
     ],
-    "deny": ["SendFeedback"],
+    "deny": [
+      "SendFeedback"
+    ],
     "defaultMode": "auto"
   },
   "model": "sonnet",
@@ -109,17 +111,9 @@
   },
   "enabledPlugins": {
     "superpowers@claude-plugins-official": true,
-    "self-learning@self-learning-skills": true,
     "cc-plugin-you-should-know@builtin": false
   },
-  "extraKnownMarketplaces": {
-    "self-learning-skills": {
-      "source": {
-        "source": "github",
-        "repo": "kulaxyz/self-learning-skills"
-      }
-    }
-  },
+  "extraKnownMarketplaces": {},
   "modelSettings": {
     "claude-opus-5-5": {
       "effortLevel": "high"

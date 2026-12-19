@@ -14,7 +14,7 @@
 
 | Класс | Что | Механизм |
 |---|---|---|
-| **Плагины** | `superpowers`, `self-learning` (`marketing-skills` снят в v5.0) | объявлены в `settings.json` → `enabledPlugins` + `extraKnownMarketplaces`; код в `plugins/` (не версионируется), обновление через `/plugin` |
+| **Плагины** | `superpowers`, `ponytail` (`marketing-skills` снят в v5.0, `self-learning` — 19.12.2026) | объявлены в `settings.json` → `enabledPlugins` (+ `extraKnownMarketplaces` для не-официальных); код в `plugins/` (не версионируется), обновление через `/plugin` |
 | **Своё** | `skills/derflow`, `explore-code`, `audit-code`, `adopt-code`, `_orient-engine.md`, `_conformance-sweep.md`, `agents/gap-finder.md` | живёт здесь, версионируется, источник — этот репо |
 | **Вендоренное** | 8 агентов + `skills/make-interfaces-feel-better` | скопировано и **закреплено намеренно** (см. решение ниже), обновление ручное по рецепту |
 
