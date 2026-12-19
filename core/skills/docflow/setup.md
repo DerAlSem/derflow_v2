@@ -3,8 +3,8 @@
 Однократно, из корня репозитория, все сессии закрыты.
 
 1. Backlog.md: `brew install backlog-md` (или `npm i -g backlog.md`).
-   Версию закрепи и обновляй осознанно: инструкции агенту едут вместе с ней.
-2. `backlog init "<Имя>" --defaults --integration-mode cli --agent-instructions claude --task-prefix <px>`
+   Версию не закрепляем (решение 19.12.2026): после обновления сверь блок инструкций и скрипты (DF-76).
+2. `backlog init "<Имя>" --defaults --task-prefix <px>`
 3. В `backlog/config.yml`:
    `statuses: ["Backlog", "To Do", "In Progress", "Done"]`
 4. Миграция — сначала сверка базы с origin, потом план, потом `--apply`.

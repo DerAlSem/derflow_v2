@@ -19,13 +19,13 @@ description: Docs-first workflow for any repository that has backlog/config.yml 
 же отказывает при неотмеченном AC или DoD и при пустом `--final-summary`.
 
 Работа с задачами, доками и статусами — только через `backlog` CLI (он сам
-велит читать `backlog instructions <фаза>`). Где его инструкции расходятся с
+велит читать `backlog agent-instructions [гайд]`: `task-creation`, `task-execution`, `task-finalization`). Где его инструкции расходятся с
 этим файлом — прав этот файл.
 
 ## Поток
 
 **0. Не работа.** Вопрос «как устроено X» → `backlog search "X" --plain`
-(задачи и доки разом; у `doc search` флага `--plain` нет), читай, отвечай.
+(задачи и доки разом; с 2.0.0 `--plain` есть и у `doc search`), читай, отвечай.
 Механическая правка, где думать не о чем (опечатка, значение конфига) →
 делай сразу, без задачи.
 

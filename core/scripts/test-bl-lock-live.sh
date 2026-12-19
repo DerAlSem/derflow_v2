@@ -20,8 +20,8 @@ trap 'rm -rf "$fx"' EXIT
 cd "$fx" || exit 9
 git init -q -b main
 git -c user.email=t@t -c user.name=t commit -q --allow-empty -m init
-# флаги — как в bl-wake-bite.sh: --integration-mode none с --agent-instructions несовместим
-backlog init "Стенд" --defaults --integration-mode cli --agent-instructions claude \
+# флаги — как в bl-wake-bite.sh (2.0.0: --integration-mode и --agent-instructions убраны)
+backlog init "Стенд" --defaults \
   --task-prefix FX >init.log 2>&1 \
   || { bad "фикстура: backlog init отказал: $(head -c 200 init.log)"; echo "есть красные"; exit 1; }
 backlog task create "родитель" -a "" --plain >/dev/null

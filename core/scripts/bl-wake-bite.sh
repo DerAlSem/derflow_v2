@@ -283,7 +283,7 @@ live_init() {  # live_init <префикс задач> — docflow-репози�
   # 🔴 init и create — только внутри фикстуры: без cd они пишут в backlog/ и
   # CLAUDE.md того чекаута, откуда пущен стенд (27.11.2026: четыре задачи DF-30–33
   # очутились в ворктри, а config.yml и CLAUDE.md — правлены).
-  (cd "$G" && backlog init "Стенд" --defaults --integration-mode cli --agent-instructions claude --task-prefix "$1") \
+  (cd "$G" && backlog init "Стенд" --defaults --task-prefix "$1") \
     >"$ROOT/init.log" 2>&1 || echo "  🔴 backlog init отказал: $(head -c 200 "$ROOT/init.log")"
   # docflow: колонка Backlog — четвёртая (setup.md, шаг 3); init --defaults её не ставит
   { grep -v '^statuses:' "$G/backlog/config.yml"; printf 'statuses: ["Backlog", "To Do", "In Progress", "Done"]\n'; } \

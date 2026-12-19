@@ -89,7 +89,7 @@ mkrepo() {
   git -C "$r" remote add origin "$r.git"
   echo было > "$r/code.txt"; echo чужое > "$r/foreign.txt"; mkdir "$r/sub"; echo было > "$r/sub/b.txt"
   git -C "$r" add -A; git -C "$r" commit -q -m init
-  (cd "$r" && backlog init "Стенд" --defaults --integration-mode none --include-remote false >/dev/null 2>&1) \
+  (cd "$r" && backlog init "Стенд" --defaults --include-remote false >/dev/null 2>&1) \
     || { echo "close-bite: backlog init не удался в $r" >&2; exit 1; }
   git -C "$r" add -A; git -C "$r" commit -q -m backlog
   (cd "$r" && backlog task create "Стенд" -d "задача стенда" --ac "критерий" --plain >/dev/null) || exit 1
@@ -119,9 +119,9 @@ has 'не отмечен'; is "A1 причина — от настоящего b
 { [ ! -e "$(st "$A" gh.log)" ] && [ ! -e "$(st "$A" push.log)" ]; }; is "A1 ни PR, ни push: заглушки не звали" $?
 
 ready "$A"
-(cd "$A" && backlog doc create "сшивка" --plain >/dev/null && backlog doc update doc-1 --content "как устроено: стало" >/dev/null) \
+(cd "$A" && backlog doc create "сшивка" --plain >/dev/null && backlog doc edit doc-1 --content "как устроено: стало" >/dev/null) \
   || fail "A2 фикстура: дока не завелась"
-doc="backlog/docs/doc-1 - сшивка.md"
+doc="backlog/docs/сшивка.md"
 run "$A" -- TASK-1 -m "TASK-1: код" --pr -- code.txt "$doc"
 [ "$rc" -eq 0 ]; is "A2 успех: код 0" $?
 line '✅ сделано: bl-done, коммит, pr'; is "A2 сделано названо" $?
@@ -297,7 +297,7 @@ F="$(mkrepo f)"; ready "$F"; echo стало > "$F/code.txt"
 (cd "$F" && backlog doc create "сшивка" --plain >/dev/null) || fail "F фикстура: дока"
 run "$F" -- TASK-1 -m "TASK-1: код" -- code.txt
 line '❌ сделано: bl-done, коммит; осталось: коммит доки (назови её после --)'; is "F1 забытая дока: отказ до влития" $?
-run "$F" -- TASK-1 -m "TASK-1: код" -- code.txt "backlog/docs/doc-1 - сшивка.md"
+run "$F" -- TASK-1 -m "TASK-1: код" -- code.txt "backlog/docs/сшивка.md"
 [ "$rc" -eq 0 ]; is "F2 с названной докой проходит" $?
 run "$F" -- TASK-1 -m "TASK-1: код" --no-doc $'первое\n\nвторое' -- code.txt
 grep -q 'второе' "$F/$(json "$F" path)"; is "F3 причина с пустой строкой записана" $?

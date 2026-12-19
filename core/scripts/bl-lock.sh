@@ -87,8 +87,15 @@ case "${1:-who}" in
         echo "session: $ZCODE_SESSION_ID"
       fi
     } > "$locks/$id/owner"
-    backlog task edit "$id" -s "In Progress" -a "@$who" --plain \
-      | head -3
+    # 2.0.0: правка, заменяющая исполнителя, без --take-over отказывает. Замок уже наш,
+    # но молча чужого исполнителя не сбиваем: откат замка и отказ с причиной.
+    if ! out="$(backlog task edit "$id" -s "In Progress" -a "@$who" --plain 2>&1)"; then
+      rm -rf "${locks:?}/$id"
+      printf '%s\n' "$out" | head -3 >&2
+      echo "❌ $id: замок откатан. Исполнитель уже назначен — разберись и bl-lock.sh drop $id" >&2
+      exit 4
+    fi
+    printf '%s\n' "$out" | head -3
     echo "✅ $id взята ($who, ветка $branch)"
     ;;
   who)
@@ -109,7 +116,14 @@ case "${1:-who}" in
     if [ "$n" -eq 0 ]; then echo "замков нет"; fi
     ;;
   drop)
-    backlog task edit "$id" -s "To Do" -a "" --plain | head -1
+    # 2.0.0: снятие исполнителя просит подтверждения — «--take-over <ревизия>» в отказе.
+    # drop — явная команда владельца замка, так что подтверждаем сами и повторяем.
+    out="$(backlog task edit "$id" -s "To Do" --clear-assignees --plain 2>&1)" || {
+      rev="$(printf '%s\n' "$out" | sed -n 's/.*--take-over \([A-Za-z0-9]*\).*/\1/p' | head -1)"
+      [ -n "$rev" ] || { printf '%s\n' "$out" >&2; exit 1; }
+      out="$(backlog task edit "$id" -s "To Do" --clear-assignees --take-over "$rev" --plain)"
+    }
+    printf '%s\n' "$out" | head -1
     rm -rf "${locks:?}/$id"
     echo "↩ $id возвращена в To Do, замок снят"
     ;;

@@ -200,7 +200,7 @@ def main():
             m = re.search(r"\b(doc-\d+)\b", p.stdout, re.I)
             if not m:
                 print(f"  ❌ {p.stdout}{p.stderr}", file=sys.stderr); continue
-            run(["backlog", "doc", "update", m.group(1), "--content", it[2]])
+            run(["backlog", "doc", "edit", m.group(1), "--content", it[2]])
         elif kind == "handoff":
             _, _, desc, notes, ref = it
             p = run(["backlog", "task", "create", title, "-s", "To Do",
