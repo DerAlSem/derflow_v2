@@ -54,12 +54,6 @@ command = "$HOME/.claude/hooks/context-meter.py"
 timeout = 5
 
 [[hooks]]
-event = "PreToolUse"
-matcher = "Bash|Write|Edit|NotebookEdit"
-command = "$HOME/.claude/hooks/consult-receipt.py"
-timeout = 5
-
-[[hooks]]
 event = "PostToolUse"
 command = "$HOME/.claude/hooks/context-meter.py --tool"
 timeout = 5
