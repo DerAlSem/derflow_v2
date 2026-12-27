@@ -1,0 +1,15 @@
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "$HOME/.codex/hooks/context-meter.py",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}

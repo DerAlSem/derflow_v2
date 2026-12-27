@@ -19,6 +19,15 @@ rollout 27.12.2026: 1333 записи из 1333 совпали с `token_usage_r
 логе (та же работа; в начале хода сверх порога контекст стартует заново с
 30–45 тыс.): без расщепления — 100% потерь и 3,0 окна; порог 80 тыс. — 48% и
 1,3; 100 тыс. — 61% и 1,8; 60 тыс. — 45% и 1,3.
+
+Вход — хук `UserPromptSubmit`: stdin JSON, `session_id` — id сессии, он же хвост
+имени rollout; вывод — plain stdout, он уходит в контекст модели; код всегда 0,
+без показания метр молчит. Контракт — документация Codex и исходники тега
+`rust-v0.180.0`: живого сэмпла stdin на 27.12.2026 не было.
+
+shortcut: метр меряет на промпте — длинный автономный ход без промпта он не
+видит (для события после инструмента нужен JSON-вывод); дополнить, когда хвосты
+ходов снова сожгут окно.
 """
 import glob, json, os, sys
 
@@ -65,9 +74,36 @@ def measure(path):
     return None, None
 
 
+def line(n, window):
+    """Строка метра: показание и текст порога. Оба порога и их тексты — только здесь."""
+    msg = f"ctx: {n / 1000:.0f}k"
+    if window:
+        msg += f"/{window / 1000:.0f}k ({100 * n / window:.0f}%)"
+    if n >= LOUD:
+        msg += (" ‼ расщепи сессию САМ: доведи хендофф до «здесь и сейчас», позови "
+                "HAND_CLIENT=codex ~/.zcode/scripts/hand.sh <каталог> [файл] "
+                "и продолжай в новой сессии")
+    elif n >= WARN:
+        msg += " ⚠ дальше каждый ход платит за этот контекст — предложи расщепление"
+    return msg
+
+
+def main():
+    """Вход хука `UserPromptSubmit`: stdin JSON → показание последнего запроса."""
+    try:
+        payload = json.load(sys.stdin)
+    except (ValueError, OSError):
+        return 0
+    thread = payload.get("session_id") if isinstance(payload, dict) else None
+    n, window = measure(rollout_path(thread))
+    if n:
+        print(line(n, window))
+    return 0
+
+
 def self_test():
-    """Синтетический rollout во временном доме Codex: источник, хвост, отсутствие."""
-    import tempfile
+    """Синтетический rollout во временном доме Codex: источник, хвост, отсутствие, вход."""
+    import io, tempfile
     home = tempfile.mkdtemp(prefix="ctxmeter-codex.")
     os.environ["CODEX_HOME"] = home  # хук дома читает дом отсюда же
     thread = "01234567-89ab-cdef-0123-456789abcdef"
@@ -91,6 +127,25 @@ def self_test():
     assert rollout_path("") == "" and not rollout_path("ffffffff-0000-0000-0000-000000000000")
     assert measure(path) == (123456, 258400), measure(path)
     assert measure(os.path.join(home, "nope.jsonl")) == (None, None)
+
+    out = sys.stdout
+
+    def run(stdin):                # вход хука → stdout main()
+        sys.stdin, sys.stdout = io.StringIO(stdin), io.StringIO()
+        assert main() == 0
+        return sys.stdout.getvalue()
+
+    assert run(json.dumps({"session_id": thread})) == line(123456, 258400) + "\n"
+    assert run('{"session_id": "ffffffff-0000-0000-0000-000000000000"}') == ""
+    assert run("not json") == "" and run("{}") == "" and run("[]") == ""
+    sys.stdout = out
+    assert line(50_000, 258400) == "ctx: 50k/258k (19%)"
+    assert line(90_000, 258400) == ("ctx: 90k/258k (35%) ⚠ дальше каждый ход платит "
+                                    "за этот контекст — предложи расщепление")
+    assert line(123456, 258400) == ("ctx: 123k/258k (48%) ‼ расщепи сессию САМ: доведи "
+                                    "хендофф до «здесь и сейчас», позови HAND_CLIENT=codex "
+                                    "~/.zcode/scripts/hand.sh <каталог> [файл] "
+                                    "и продолжай в новой сессии")
     print(f"ok: {path}")
 
 

@@ -23,6 +23,11 @@
 #     в клоне (seed-account-identity.mjs, seed-default-model.mjs) досеяли то, что
 #     хост-приложение не пишет, а standalone-CLI ищет.
 #
+# Цель codex выбирается только руками, HAND_CLIENT=codex: родителя-Codex от ztui
+# не отличить (у TUI Codex тоже есть tty), поэтому рычаг в Codex зовут с флагом.
+# Новый таб Ghostty с `codex '<промпт>'` — TUI принимает стартовый промпт
+# аргументом; заголовок и доставка те же, что у ztui.
+#
 #   hand.sh                      # хендофф ищется в текущем каталоге
 #   hand.sh <каталог>            # ищется там
 #   hand.sh <каталог> <файл>     # явный путь — ОБЯЗАТЕЛЕН там, где все сессии
@@ -67,11 +72,12 @@ dir="${1:-$PWD}"
 dir="$(cd "$dir" && pwd)"
 
 # Цель расщепления — КАКОЙ КЛИЕНТ преемник. Среда родителя решает автоматически
-# (см. шапку); HAND_CLIENT принудительно выбирает цель руками: zcode|desktop|opencode.
+# (см. шапку); HAND_CLIENT принудительно выбирает цель руками:
+# zcode|desktop|opencode|codex.
 # Пустое значение резолвится ПОСЛЕ определения среды родителя (ниже, за промптом).
 target="${HAND_CLIENT:-}"
 case "$target" in
-  zcode|desktop|opencode) ;;
+  zcode|desktop|opencode|codex) ;;
   *) target="" ;;
 esac
 
@@ -575,6 +581,24 @@ if ! [ -x $q_oc ]; then
 fi
 ( sleep 2; printf '\\033]0;%s\\007' $q_sess > /dev/tty 2>/dev/null ) &
 exec $q_oc --prompt $q_prompt
+LAUNCHER
+elif [ "$target" = codex ]; then
+  # Codex: TUI принимает стартовый промпт аргументом (codex [PROMPT]); флага
+  # имени нет — имя сессии ставит /rename в TUI, в промпте и заголовке таба оно
+  # есть и так. Заголовок и доставка — те же, что у ztui-таба.
+  codex_bin="$(command -v codex || echo "$HOME/.local/bin/codex")"
+  q_codex="$(sq "$codex_bin")"
+  cat > "$launcher" <<LAUNCHER
+#!/bin/zsh
+export PATH=$q_path
+cd $q_dir || exit 1
+if ! [ -x $q_codex ]; then
+  echo "❌ codex не найден — сессия не стартует"
+  echo "искали: $q_codex"
+  exec zsh -i          # держим таб открытым, иначе ошибка мигнёт и исчезнет
+fi
+( sleep 2; printf '\\033]0;%s\\007' $q_sess > /dev/tty 2>/dev/null ) &
+exec $q_codex $q_prompt
 LAUNCHER
 else
 cat > "$launcher" <<LAUNCHER

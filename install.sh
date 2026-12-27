@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # Раскладка derflow по средам: Claude Code, ZCode/ztui, opencode,
-# Kimi Code CLI (kimi-code), Kimi Work desktop (kimi-work).
+# Kimi Code CLI (kimi-code), Kimi Work desktop (kimi-work), Codex CLI (codex).
 #
 #   ./install.sh                 # собрать hosts/*/generated и разложить симлинки
 #   ./install.sh --check         # ничего не менять: дрейф сборки и живых путей, код 1 при дрейфе
 #   ./install.sh --claude-dir D  # раскладывать claude-часть в D (стенд RED: CLAUDE_CONFIG_DIR)
 #   ./install.sh --zcode-dir D   # zcode-часть в D, записи хуков — в D/cli/config.json (стенд)
-#   ./install.sh --only claude   # одна среда: claude | zcode | opencode | kimi-code | kimi-work
+#   ./install.sh --codex-dir D   # codex-часть в D (стенд)
+#   ./install.sh --only claude   # одна среда: claude | zcode | opencode | kimi-code | kimi-work | codex
 #
 # Правило: живой путь среды — симлинк в ЭТОТ чекаут. Реальный файл/каталог на
 # месте симлинка не затирается, а уезжает в ~/backups/derflow-install-<время>/.
@@ -22,6 +23,7 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CLAUDE_DIR="$HOME/.claude"
 ZCODE_DIR="$HOME/.zcode"
 OPENCODE_DIR="$HOME/.config/opencode"
+CODEX_DIR="$HOME/.codex"
 CHECK=0
 ONLY=""
 while [ $# -gt 0 ]; do
@@ -29,6 +31,7 @@ while [ $# -gt 0 ]; do
     --check) CHECK=1 ;;
     --claude-dir) CLAUDE_DIR="$2"; shift ;;
     --zcode-dir) ZCODE_DIR="$2"; shift ;;
+    --codex-dir) CODEX_DIR="$2"; shift ;;
     --only) ONLY="$2"; shift ;;
     -h|--help) sed -n '2,/^set -euo pipefail$/p' "$0" | sed '$d'; exit 0 ;;
     *) echo "❌ неизвестный аргумент: $1" >&2; exit 2 ;;
@@ -46,7 +49,7 @@ showdiff() { diff "$@" | head -20 || true; }
 
 BACKUP="$HOME/backups/derflow-install-$(date +%Y%m%d-%H%M%S)"
 drift=0
-# Каталоги, куда link() кладёт симлинки. В --check по ним ищутся висячие (п. 7).
+# Каталоги, куда link() кладёт симлинки. В --check по ним ищутся висячие (п. 8).
 # Список не пишется руками: ручной отстал бы так же, как отстал сам link().
 link_dirs=()
 
@@ -212,7 +215,17 @@ if want kimi-work && [ -d "$KIMI_WORK_DIR/skills" ]; then
   fi
 fi
 
-# 7. Висячие симлинки на исчезнувшее из репо (DF-16). link() идёт по целям,
+# 7. Codex CLI (~/.codex): один хук — метр контекста на UserPromptSubmit.
+# Регистрация пользовательских хуков Codex 0.180.0 — файл $CODEX_HOME/hooks.json,
+# других записей derflow в ~/.codex нет, поэтому он линкуется целиком. config.toml
+# не трогаем: там [hooks.state] — доверие хукам; новый или изменённый хук Codex
+# пропускает, пока владелец не даст ему разрешение командой /hooks в TUI.
+if want codex && [ -d "$CODEX_DIR" ]; then
+  link "$REPO/hosts/codex/hooks/context-meter.py" "$CODEX_DIR/hooks/context-meter.py"
+  link "$REPO/hosts/codex/hooks.json" "$CODEX_DIR/hooks.json"
+fi
+
+# 8. Висячие симлинки на исчезнувшее из репо (DF-16). link() идёт по целям,
 # которые в репо ЕСТЬ, поэтому симлинк на удалённый файл не встречает никто:
 # 23.11.2026 трижды за день --check отвечал «дрейфа нет» рядом с мёртвой
 # ссылкой. Наш — цель под $REPO: чужие висячие (например, debug/latest в
