@@ -5,10 +5,10 @@ status: In Progress
 assignee:
   - '@df-86/codex-context-meter'
 created_date: '2026-12-27T11:06:35Z'
-updated_date: '2026-12-27T11:09:04Z'
+updated_date: '2026-12-27T11:10:08Z'
 field_updated_at:
   assignee: '2026-12-27T11:06:41.370Z'
-  content: '2026-12-27T11:09:04.229Z'
+  content: '2026-12-27T11:10:08.817Z'
 labels: []
 dependencies: []
 priority: high
@@ -47,3 +47,13 @@ workflow_history:
 5. Доки: новая дока capability про метр Codex и строка в doc-4.
 6. Влитие, установка в ~/.codex и правило — после согласия владельца.
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Состояние на 27.12.2026 14:10 MSK: ворктри /private/tmp/derflow-df86, ветка df-86/codex-context-meter, коммит 8f7397a — задача и хост codex (источник и хвост метра). Самопроверка зелёная; живой rollout сессии 01a2a474 даёт ctx: 194k/258k (75%) за 2 мс.
+
+Контракт данных rollout снят с живого файла до парсера: последняя запись event_msg/token_count несёт info.last_token_usage.input_tokens и info.model_context_window; по 25 rollout 1333 записи из 1333 совпали с token_usage_record.usage.input_tokens; записи до 923 Б; task_started может отстоять от конца на 600 КБ. Все token_usage_record в rollout принадлежат главной сессии. session_meta.context_window — не число. Старые rollout сжаты (.jsonl.zst). Живой Codex владельца — TUI в Ghostty (tty ttys000, каталог turbo01).
+
+Ждёт отчёт сабагента Explore: stdin хука user_prompt_submit, формат вывода, регистрация пользовательского хука в config.toml, запуск codex со стартовым промптом, codex resume и codex exec. Отчёт придёт в ту же сессию, что завела его; если сессия закрыта — разведку повторить.
+<!-- SECTION:NOTES:END -->
