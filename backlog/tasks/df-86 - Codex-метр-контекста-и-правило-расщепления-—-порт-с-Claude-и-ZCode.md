@@ -5,18 +5,22 @@ status: In Progress
 assignee:
   - '@df-86/codex-context-meter'
 created_date: '2026-12-27T11:06:35Z'
-updated_date: '2026-12-27T11:10:08Z'
+updated_date: '2026-12-27T11:44:10Z'
 field_updated_at:
   assignee: '2026-12-27T11:06:41.370Z'
-  content: '2026-12-27T11:10:08.817Z'
+  content: '2026-12-27T11:44:10.837Z'
 labels: []
 dependencies: []
+documentation:
+  - doc-20
 priority: high
 type: feature
 ordinal: 89000
 workflow_history:
   - at: '2026-12-27T11:06:38Z'
     status: In Progress
+  - at: '2026-12-27T11:44:10Z'
+    checked: {ac: [1, 2, 3, 5]}
 ---
 
 ## Description
@@ -29,31 +33,31 @@ workflow_history:
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Хук Codex на событии отправки промпта печатает ctx: <N>k/<окно>k (<pct>%), где N — вход последнего запроса сессии; на rollout сессии 01a2a474 выходит ctx: 194k/258k (75%)
-- [ ] #2 От 80 тыс. токенов к строке добавлено предложение расщепления, от 100 тыс. — приказ с именем рычага; оба числа живут только в hosts/codex/hooks/context-meter.py
-- [ ] #3 ./install.sh --only codex раскладывает адаптер симлинком в ~/.codex/hooks/ и записывает хук в ~/.codex/config.toml, не трогая прочие байты; ./install.sh --check называет дрейф; на стенде с --codex-dir проверено на копии config.toml
+- [x] #1 Хук Codex на событии отправки промпта печатает ctx: <N>k/<окно>k (<pct>%), где N — вход последнего запроса сессии; на rollout сессии 01a2a474 выходит ctx: 194k/258k (75%)
+- [x] #2 От 80 тыс. токенов к строке добавлено предложение расщепления, от 100 тыс. — приказ с именем рычага; оба числа живут только в hosts/codex/hooks/context-meter.py
+- [x] #3 ./install.sh --only codex раскладывает адаптер и эталон hooks.json двумя симлинками — ~/.codex/hooks/context-meter.py и ~/.codex/hooks.json целиком (регистрация хуков Codex 0.180.0 — hooks.json, не config.toml); ~/.codex/config.toml не трогает; ./install.sh --check называет дрейф; на стенде с --codex-dir на поддельном HOME проверено с укусами
 - [ ] #4 Рычаг расщепления назван в строке порога, и агент Codex может исполнить его из своей сессии — доказано пробой
-- [ ] #5 Сшивка описана по факту кода: новая дока capability про метр Codex и строка в doc-4
+- [x] #5 Сшивка описана по факту кода: новая дока capability про метр Codex и строка в doc-4
 - [ ] #6 Живой промпт в Codex показывает ctx:, а правило расщепления лежит в ~/.codex/AGENTS.md — после согласия владельца на правки вне репозитория
 <!-- AC:END -->
 
 ## Implementation Plan
 
 <!-- SECTION:PLAN:BEGIN -->
-1. Разведка контракта хуков Codex: stdin, вывод, регистрация, запуск с промптом.
-2. Адаптер hosts/codex/hooks/context-meter.py: источник и хвост сделаны (самопроверка и живой rollout дают ctx: 194k/258k (75%)), остался вход и вывод по контракту.
-3. Блок codex в install.sh: --only codex, --codex-dir для стенда.
-4. Рычаг расщепления.
-5. Доки: новая дока capability про метр Codex и строка в doc-4.
-6. Влитие, установка в ~/.codex и правило — после согласия владельца.
+1. Разведка контракта хуков Codex: stdin, вывод, регистрация, запуск с промптом — сделано (отчёт разведчика, сверено по строкам бинаря 0.180.0).
+2. Адаптер hosts/codex/hooks/context-meter.py — сделано: источник, хвост, вход main(), пороги и тексты в line(), self-test с прогоном main() на синтетическом stdin.
+3. Блок codex в install.sh (--only codex, --codex-dir) и эталон hosts/codex/hooks.json — сделано; стенд на поддельном HOME с укусами зелёный.
+4. Рычаг — сделано: цель codex в hand.sh (HAND_CLIENT=codex), dry-run зелёный; живой вызов из сессии Codex — после установки.
+5. Доки — сделано: doc-20 и строка в doc-4.
+6. Влитие, установка в ~/.codex и правило — ждёт согласия владельца; затем доверие через /hooks и живой промпт.
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
-Состояние на 27.12.2026 14:10 MSK: ворктри /private/tmp/derflow-df86, ветка df-86/codex-context-meter, коммит 8f7397a — задача и хост codex (источник и хвост метра). Самопроверка зелёная; живой rollout сессии 01a2a474 даёт ctx: 194k/258k (75%) за 2 мс.
+Состояние на 27.12.2026 14:50 MSK: ворктри /private/tmp/derflow-df86, ветка df-86/codex-context-meter, коммит b1719d4 — вход хука main(), пороги и тексты в line(), self-test с прогоном main() на синтетическом stdin; эталон hosts/codex/hooks.json; блок 7 в install.sh (--only codex, --codex-dir); цель codex в hand.sh. Самопроверка зелёная; живой rollout сессии 01a2a474 даёт ctx: 194k/258k (75%) и приказ с рычагом, 33 мс с интерпретатором. Стенд install.sh на поддельном HOME: реальный hooks.json уезжает в бэкап, чужая и висячая ссылки называются, повтор идемпотентен. hand.sh -n с HAND_CLIENT=codex во временном репо собирает launcher с exec codex '<промпт>'.
 
-Контракт данных rollout снят с живого файла до парсера: последняя запись event_msg/token_count несёт info.last_token_usage.input_tokens и info.model_context_window; по 25 rollout 1333 записи из 1333 совпали с token_usage_record.usage.input_tokens; записи до 923 Б; task_started может отстоять от конца на 600 КБ. Все token_usage_record в rollout принадлежат главной сессии. session_meta.context_window — не число. Старые rollout сжаты (.jsonl.zst). Живой Codex владельца — TUI в Ghostty (tty ttys000, каталог turbo01).
+Контракт хуков Codex CLI 0.180.0 — документация developers.openai.com/codex/hooks, исходники тега rust-v0.180.0 и строки бинаря: регистрация — файл $CODEX_HOME/hooks.json (поэтому AC #3 переписан: не config.toml); stdin UserPromptSubmit несёт session_id (id сессии), вывод — plain stdout в контекст модели, код 0; новый или изменённый хук пропускается до доверия командой /hooks в TUI. Живого сэмпла stdin нет: в изолированном CODEX_HOME без auth.json до хука дело не доходит. Цель codex в hand.sh только ручная (HAND_CLIENT=codex): у TUI Codex есть tty, и по ней родитель-Codex от ztui не отличить.
 
-Ждёт отчёт сабагента Explore: stdin хука user_prompt_submit, формат вывода, регистрация пользовательского хука в config.toml, запуск codex со стартовым промптом, codex resume и codex exec. Отчёт придёт в ту же сессию, что завела его; если сессия закрыта — разведку повторить.
+Контракт данных rollout снят с живого файла до парсера: последняя запись event_msg/token_count несёт info.last_token_usage.input_tokens и info.model_context_window; по 25 rollout 1333 записи из 1333 совпали с token_usage_record.usage.input_tokens; записи до 923 Б; task_started может лежать за 600 КБ до конца. Все token_usage_record в rollout принадлежат главной сессии. session_meta.context_window — не число. Старые rollout сжаты (.jsonl.zst). Живой Codex владельца — TUI в Ghostty (tty ttys000, каталог turbo01).
 <!-- SECTION:NOTES:END -->
