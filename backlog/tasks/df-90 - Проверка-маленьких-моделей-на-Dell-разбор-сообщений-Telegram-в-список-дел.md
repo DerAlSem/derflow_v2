@@ -1,15 +1,14 @@
 ---
 id: DF-90
 title: 'Проверка маленьких моделей на Dell: разбор сообщений Telegram в список дел'
-status: In Progress
-assignee:
-  - '@main'
+status: To Do
+assignee: []
 created_date: '2027-01-01T10:08:13Z'
-updated_date: '2027-01-01T12:17:10Z'
+updated_date: '2027-01-01T12:29:57Z'
 field_updated_at:
-  status: '2027-01-01T10:10:49.334Z'
-  assignee: '2027-01-01T10:10:49.334Z'
-  content: '2027-01-01T12:17:10.482Z'
+  status: '2027-01-01T12:29:57.190Z'
+  assignee: '2027-01-01T12:29:57.190Z'
+  content: '2027-01-01T12:29:51.107Z'
 labels: []
 dependencies: []
 ordinal: 93000
@@ -21,6 +20,9 @@ workflow_history:
     status: In Progress
   - at: '2027-01-01T12:17:10Z'
     checked: {ac: [1, 2]}
+  - at: '2027-01-01T12:29:57Z'
+    from: In Progress
+    status: To Do
 ---
 
 ## Description
@@ -62,4 +64,6 @@ workflow_history:
 Хвосты: в WSL висит один процесс cmake в D (снимется wsl --shutdown); ~/cuda, ~/cuda-dl, ~/df90, копии трёх моделей в ~/models.
 
 01.01.2027 ~15:20 МСК. Владелец выбрал одну модель — Gemma 4 E4B (AC #1). Сборка и модели перенесены в D:\WSL\df90 (правило владельца: модели и подобное — на D:, папка WSL); повторный прогон Gemma оттуда: 10/10, 7/10, 1.8 с. AC #2 закрыт готовым бинарём llama.cpp b13880 с CUDA, не своей сборкой.
+
+01.01.2027: AC #3–5 ждут DF-93 (настоящие сообщения наберёт программа чтения Telegram). Хвосты на уборку по согласию владельца: зависший cmake в WSL, ~/cuda, ~/cuda-dl, ~/df90, копии моделей в WSL ~/models.
 <!-- SECTION:NOTES:END -->
