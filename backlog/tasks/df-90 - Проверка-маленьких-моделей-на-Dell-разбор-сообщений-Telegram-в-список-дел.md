@@ -5,11 +5,11 @@ status: In Progress
 assignee:
   - '@main'
 created_date: '2027-01-01T10:08:13Z'
-updated_date: '2027-01-01T10:13:38Z'
+updated_date: '2027-01-01T10:17:39Z'
 field_updated_at:
   status: '2027-01-01T10:10:49.334Z'
   assignee: '2027-01-01T10:10:49.334Z'
-  content: '2027-01-01T10:13:38.233Z'
+  content: '2027-01-01T10:17:39.175Z'
 labels: []
 dependencies: []
 ordinal: 93000
@@ -49,4 +49,7 @@ workflow_history:
 <!-- SECTION:NOTES:BEGIN -->
 01.01.2027, шаг 1. RTX 2050 = 4096 МиБ (занято 254), драйвер 596.71, проверено из Windows. В WSL /dev/dxg и libcuda есть, но nvidia-smi виснет в D-состоянии (2 процесса, kill не берёт) — до сборки с CUDA нужен перезапуск WSL (с разрешения владельца).
 Кандидаты (размеры по Hugging Face API, ничего не скачано): unsloth/Qwen3.5-4B-GGUF Q4_K_M 2.55 ГиБ; google/gemma-4-E2B-it-qat-q4_0-gguf 3.12 ГиБ (впритык); t-tech/T-lite-it-2.1-GGUF Q4_K_M 4.68 ГиБ (в VRAM целиком не влезет). Отсеяны: gemma-4-E4B QAT 4.8 ГиБ; T-Decision-1 — выбирает вариант, дело и срок текстом не извлечёт. Ждёт выбора владельца (AC #1).
+
+01.01.2027: WSL перезапущен с разрешения владельца (wsl --shutdown + Start-ScheduledTask WSL-Debian), IP тот же; nvidia-smi в WSL отвечает, зависаний нет. cmake и g++ есть, nvcc нет — для AC #2 нужен CUDA toolkit. Свободно 838 ГБ.
+Голосовые (вне задачи): TelegramMessenger/TinyASR, Apache-2.0, пакеты по языкам ~30-38 МиБ, в карточке есть замер на русском — кандидат, когда дойдём до голосовых.
 <!-- SECTION:NOTES:END -->
