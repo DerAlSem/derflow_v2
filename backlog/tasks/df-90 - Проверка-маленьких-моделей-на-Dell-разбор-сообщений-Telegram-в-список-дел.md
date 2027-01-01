@@ -1,15 +1,24 @@
 ---
 id: DF-90
 title: 'Проверка маленьких моделей на Dell: разбор сообщений Telegram в список дел'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@main'
 created_date: '2027-01-01T10:08:13Z'
+updated_date: '2027-01-01T10:13:38Z'
+field_updated_at:
+  status: '2027-01-01T10:10:49.334Z'
+  assignee: '2027-01-01T10:10:49.334Z'
+  content: '2027-01-01T10:13:38.233Z'
 labels: []
 dependencies: []
 ordinal: 93000
 workflow_history:
   - at: '2027-01-01T10:08:16Z'
     status: To Do
+  - at: '2027-01-01T10:10:49Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
@@ -34,3 +43,10 @@ workflow_history:
 - [ ] #4 По каждой модели записаны доля верных ответов (задача/не задача, дело, срок) и время на сообщение
 - [ ] #5 Записан вывод: какая модель годится или почему никакая
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+01.01.2027, шаг 1. RTX 2050 = 4096 МиБ (занято 254), драйвер 596.71, проверено из Windows. В WSL /dev/dxg и libcuda есть, но nvidia-smi виснет в D-состоянии (2 процесса, kill не берёт) — до сборки с CUDA нужен перезапуск WSL (с разрешения владельца).
+Кандидаты (размеры по Hugging Face API, ничего не скачано): unsloth/Qwen3.5-4B-GGUF Q4_K_M 2.55 ГиБ; google/gemma-4-E2B-it-qat-q4_0-gguf 3.12 ГиБ (впритык); t-tech/T-lite-it-2.1-GGUF Q4_K_M 4.68 ГиБ (в VRAM целиком не влезет). Отсеяны: gemma-4-E4B QAT 4.8 ГиБ; T-Decision-1 — выбирает вариант, дело и срок текстом не извлечёт. Ждёт выбора владельца (AC #1).
+<!-- SECTION:NOTES:END -->
