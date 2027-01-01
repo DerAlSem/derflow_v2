@@ -245,6 +245,7 @@ try:
     ASK = {"type": "tool_result", "tool_use_id": "t1", "content": "Ответ: делать самому"}
     for i, (what, r) in enumerate([
             ("текст строкой", {"type": "user", "message": {"role": "user", "content": V}}),
+            ("набранный человеком", U(T(V), origin={"kind": "human"})),
             ("блок text", U(T(V))),
             ("с новой строки после текста", {"type": "user", "message": {"role": "user", "content": f"Хватит.\n{V}"}}),
             ("с отступом", U(T("    сам: разрешаю"))),
@@ -268,6 +269,8 @@ try:
             ("в вопросе — ключ answers", U(ASK, toolUseResult={"answers": {f"Вариант «{V}»?": "нет"}})),
             ("в toolUseResult вне answers", U(ASK, toolUseResult={"answers": {"Кто делает?": "GLM"}, "note": V})),
             ("в записи субагента", U(T(V), isSidechain=True)),
+            ("в уведомлении фоновой задачи", {"type": "user", "message": {"role": "user", "content": V},
+                                              "origin": {"kind": "task-notification"}}),
             ("в isMeta-записи", U(T(V), isMeta=True)),
             ("в isCompactSummary-записи", {"type": "user", "message": {"role": "user", "content": V},
                                            "isCompactSummary": True}),

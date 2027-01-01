@@ -23,7 +23,8 @@
   Путь ненадёжный: текст между вызовами Claude Code может записать позже вызова
   хука или только пересказом в thinking, без этой строки (замер 01.01.2027);
 - владелец разрешил: `сам: разрешаю` (регистр «сам» любой) в записи
-  "type":"user" без isSidechain, isMeta, isCompactSummary — набранный текст
+  "type":"user" без isSidechain, isMeta, isCompactSummary и с origin.kind
+  "human" либо без origin (уведомления задач и агентов не считаются) — набранный текст
   (message.content строкой или блок "type":"text") со строки, начинающейся с
   `сам: разрешаю` (отступ допустим, маркер списка и цитата — нет), либо значение
   в toolUseResult.answers (ответ на AskUserQuestion: вопрос → ответ) — где угодно.
@@ -154,7 +155,7 @@ def deny(full):
             "Исключение — строка `# сам: …` в Bash-команде (для Edit/Write — таким вызовом до правки), одна из:\n"
             "`сам: полоса A` · `сам: Dx` · `сам: F` · `сам: исполнитель: нет`\n"
             "`dispatch` отказал или GLM не стартовал — стоп: спроси владельца вопросом с вариантами и "
-            "рекомендацией; вариант „делать самому“ содержит `сам: разрешаю`.\n"
+            "рекомендацией; в названии варианта „делать самому“ — `сам: разрешаю`.\n"
             "Запуск в фоне — блок снимется, когда в журнале появится launch: подожди и повтори.\n"
             "Каталог грязный (чужие правки) — закоммить своё или возьми отдельный ворктри.")}},
         ensure_ascii=False))
@@ -222,8 +223,9 @@ def said_self(path, seen):
                         isinstance(b, dict) and b.get("type") == "text"
                         and isinstance(b.get("text"), str) and SAM.search(b["text"]) for b in c):
                     return True
+                o = r.get("origin")  # уведомления задач и агентов — тоже "user", но не владелец
                 if r.get("type") == "user" and not (r.get("isMeta") or r.get("isCompactSummary")) \
-                        and owner_allows(r, c):
+                        and (not isinstance(o, dict) or o.get("kind") == "human") and owner_allows(r, c):
                     return True
     except OSError:
         return False  # нет или не читается — строки не найдено
