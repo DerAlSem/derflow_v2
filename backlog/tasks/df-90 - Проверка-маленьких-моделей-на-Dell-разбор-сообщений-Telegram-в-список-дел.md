@@ -5,11 +5,11 @@ status: In Progress
 assignee:
   - '@main'
 created_date: '2027-01-01T10:08:13Z'
-updated_date: '2027-01-01T10:17:39Z'
+updated_date: '2027-01-01T10:28:28Z'
 field_updated_at:
   status: '2027-01-01T10:10:49.334Z'
   assignee: '2027-01-01T10:10:49.334Z'
-  content: '2027-01-01T10:17:39.175Z'
+  content: '2027-01-01T10:28:28.405Z'
 labels: []
 dependencies: []
 ordinal: 93000
@@ -52,4 +52,6 @@ workflow_history:
 
 01.01.2027: WSL перезапущен с разрешения владельца (wsl --shutdown + Start-ScheduledTask WSL-Debian), IP тот же; nvidia-smi в WSL отвечает, зависаний нет. cmake и g++ есть, nvcc нет — для AC #2 нужен CUDA toolkit. Свободно 838 ГБ.
 Голосовые (вне задачи): TelegramMessenger/TinyASR, Apache-2.0, пакеты по языкам ~30-38 МиБ, в карточке есть замер на русском — кандидат, когда дойдём до голосовых.
+
+01.01.2027: владелец — нужна одна действительно хорошая модель. Повторный поиск (HF с 01.11 без фильтра по автору + MERA Text 2.0, данные из HTML лидерборда). MERA: Nanbeige4.3-3B 0.182 (карточка только en/zh, looped-архитектура), gemma-4-E4B-it-non-reasoning 0.170, RusMind Моментум 4.7 0.136, T-lite 2.1 0.130, gemma-4-E2B 0.099, Qwen3.5-4B 0.093 (снят). Nemotron Bolt/Dory без русского, Zarya-4B диффузионная, 0.079. Рекомендация: gemma-4-E4B QAT q4_0 — по заголовку GGUF per_layer_token_embd 2.15 ГиБ (должна остаться в RAM), прочее 2.12 + token_embd 0.51; в 4 ГиБ должна влезть (прежний отсев по размеру файла был ошибкой). Ждёт выбора владельца.
 <!-- SECTION:NOTES:END -->
