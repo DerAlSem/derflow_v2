@@ -36,25 +36,18 @@ T="$(cd "$(mktemp -d)" && pwd -P)"; trap 'rm -rf "$T"' EXIT   # физическ
 bin="$T/stubs"; mkdir "$bin"
 export CLOSE_BITE_GIT="$(command -v git)"
 
-# Заглушка git: push → ссылка ветки в bare-репо origin и отслеживающая ссылка,
-# не-fast-forward отклоняет, как настоящий; вызовы пишет в push.log.
+# Заглушка git: вызовы push пишет в push.log и отдаёт настоящему git — origin
+# это bare-репо стенда, сети нет.
 cat > "$bin/git" <<'STUB'
 #!/usr/bin/env bash
-# Шаблоны без кавычек: bash 3.2 на `"-C "*" push)` рвёт разбор
-case "$*" in
-  push\ -u\ origin\ HEAD) dir=. ;;
-  -C\ *\ push) dir="$2" ;;
-  *) exec "$CLOSE_BITE_GIT" "$@" ;;
-esac
-real="$CLOSE_BITE_GIT"
-src="$(cd "$dir" && pwd -P)"
-s="$("$real" -C "$src" rev-parse --path-format=absolute --git-common-dir)/close-bite"; mkdir -p "$s"
-br="$("$real" -C "$src" rev-parse --abbrev-ref HEAD)"
-echo "push dir=$src branch=$br" >> "$s/push.log"
-"$real" -C "$("$real" -C "$src" remote get-url origin)" fetch -q "$src" "refs/heads/$br:refs/heads/$br" \
-  || { echo "заглушка push: отклонено" >&2; exit 1; }
-"$real" -C "$src" update-ref "refs/remotes/origin/$br" HEAD
-echo "заглушка push: $br → origin (без сети)" >&2
+dir=.; cmd="${1:-}"
+if [ "$cmd" = -C ]; then dir="$2"; cmd="${3:-}"; fi
+if [ "$cmd" = push ]; then
+  src="$(cd "$dir" && pwd -P)"
+  s="$("$CLOSE_BITE_GIT" -C "$src" rev-parse --path-format=absolute --git-common-dir)/close-bite"; mkdir -p "$s"
+  echo "push dir=$src branch=$("$CLOSE_BITE_GIT" -C "$src" rev-parse --abbrev-ref HEAD)" >> "$s/push.log"
+fi
+exec "$CLOSE_BITE_GIT" "$@"
 STUB
 # Заглушка gh: PR один на репо; view без PR — ошибка, как у настоящего.
 cat > "$bin/gh" <<'STUB'
@@ -69,7 +62,8 @@ case "$1 $2" in
   "pr create") : > "$s/pr-created"; rm -f "$s/pr-merged"; echo "https://stub.invalid/owner/repo/pull/1" ;;
   "pr merge")
     if [ -f "$s/merge-blocked" ]; then echo "X merges are temporarily disabled" >&2; exit 1; fi
-    "$CLOSE_BITE_GIT" rev-parse HEAD > "$s/pr-merged"; echo "✓ Merged pull request #1" ;;
+    "$CLOSE_BITE_GIT" rev-parse HEAD > "$s/pr-merged"
+    "$CLOSE_BITE_GIT" push -q origin HEAD:main 2>/dev/null || true; echo "✓ Merged pull request #1" ;;
   *) echo "gh-заглушка: не умею: $*" >&2; exit 1 ;;
 esac
 STUB
@@ -147,7 +141,7 @@ is "A3 второго PR и второго слияния нет" $?
 echo ещё > "$A/sub/b.txt"
 run "$A/sub" -- TASK-1 -m "TASK-1: подкаталог" -- b.txt
 [ "$rc" -eq 0 ]; is "A4 из подкаталога: код 0" $?
-line '✅ сделано: bl-done, коммит'; is "A4 без влития — только bl-done и коммит" $?
+line '✅ сделано: bl-done, коммит, push'; is "A4 без флагов при origin — push всё равно" $?
 [ "$(files_of "$A" HEAD)" = "sub/b.txt" ]; is "A4 путь от cwd закоммичен" $?
 
 n2="$(commits "$A")"
@@ -190,7 +184,8 @@ git -C "$C" worktree add -q -b feat "$W" main || fail "C фикстура: во�
 ready "$W"; echo стало > "$W/code.txt"
 run "$W" -- TASK-1 -m "TASK-1: код" --no-doc "$why" --ff -- code.txt
 [ "$rc" -eq 0 ]; is "C1 --ff из ворктри: код 0" $?
-line '✅ сделано: bl-done, коммит, ff'; is "C1 сделано названо" $?
+line '✅ сделано: bl-done, коммит, ff, push'; is "C1 сделано названо, push без флага" $?
+[ "$(git -C "$C.git" rev-parse main)" = "$(git -C "$W" rev-parse HEAD)" ]; is "C1 коммит в origin" $?
 [ "$(git -C "$C" rev-parse main)" = "$(git -C "$W" rev-parse HEAD)" ]; is "C1 корень продвинут до HEAD ворктри" $?
 git -C "$C" worktree list --porcelain | grep -qx "worktree $W"; is "C1 ворктри на месте" $?
 git -C "$C" show-ref --verify -q refs/heads/feat; is "C1 ветка на месте" $?
@@ -198,14 +193,15 @@ git -C "$C" show-ref --verify -q refs/heads/feat; is "C1 ветка на мес�
 
 run "$C" -- TASK-1 -m "TASK-1: код" --no-doc "$why" --ff -- code.txt
 [ "$rc" -eq 0 ]; is "C2 из самого корня: код 0" $?
-line '✅ сделано: bl-done'; is "C2 из корня: нечего коммитить, ff пропущен" $?
+line '✅ сделано: bl-done, push'; is "C2 из корня: нечего коммитить, ff пропущен" $?
 [ "$(grep -cxF "Дока не менялась: $why" "$C/$task_c")" = 1 ]; is "C2 заметка одна на два запуска" $?
 
 root0="$(git -C "$C" rev-parse main)"; wt0="$(git -C "$W" rev-parse HEAD)"; wt_n="$(commits "$W")"
 git -C "$C" commit -q --allow-empty -m "чужой коммит в корне"; echo ещё > "$W/code.txt"
 run "$W" -- TASK-1 -m "TASK-1: ещё" --no-doc "$why" --ff -- code.txt
 [ "$rc" -ne 0 ]; is "C3 не fast-forward: код ≠ 0" $?
-line '❌ сделано: bl-done, коммит; осталось: ff'; is "C3 названо оставшееся" $?
+line '❌ сделано: bl-done, коммит; осталось: ff, push'; is "C3 названо оставшееся" $?
+[ "$(git -C "$C.git" rev-parse main)" = "$root0" ]; is "C3 разошедшийся корень: в origin ничего не ушло" $?
 { [ "$(git -C "$C" rev-parse main)" != "$(git -C "$W" rev-parse HEAD)" ] \
   && [ "$(git -C "$C" rev-parse main)" != "$root0" ]; }; is "C3 корень не тронут" $?
 { [ "$(git -C "$W" rev-parse HEAD~1)" = "$wt0" ] && [ "$(commits "$W")" = "$((wt_n + 1))" ]; }
@@ -213,7 +209,7 @@ is "C3 ворктри не перебазирован: свой коммит п�
 git -C "$C" reset -q --hard "$root0"
 run "$W" -- TASK-1 -m "TASK-1: ещё" --no-doc "$why" --ff -- code.txt
 [ "$rc" -eq 0 ]; is "C3 после снятия помехи: код 0" $?
-line '✅ сделано: bl-done, ff'; is "C3 повтор: без второго коммита, довлито" $?
+line '✅ сделано: bl-done, ff, push'; is "C3 повтор: без второго коммита, довлито" $?
 { [ "$(git -C "$C" rev-parse main)" = "$(git -C "$W" rev-parse HEAD)" ] \
   && [ "$(commits "$W")" = "$((wt_n + 1))" ]; }; is "C3 корень продвинут, коммит один" $?
 
@@ -222,7 +218,7 @@ run "$W" -- TASK-1 -m "TASK-1: ещё раз" --no-doc "$why" --ff --push -- cod
 [ "$rc" -eq 0 ]; is "C4 --ff --push: код 0" $?
 line '✅ сделано: bl-done, коммит, ff, push'; is "C4 сделано названо" $?
 [ "$(git -C "$C.git" rev-parse main)" = "$(git -C "$C" rev-parse main)" ]; is "C4 push дошёл до origin" $?
-[ "$(push_dir "$C")" = "$C" ]; is "C4 push — из корня" $?
+[ "$(push_dir "$C" | tail -1)" = "$C" ]; is "C4 push — из корня" $?
 git -C "$C" worktree list --porcelain | grep -qx "worktree $W"; is "C4 ворктри не снят" $?
 
 # ── D. Без флагов и есть scripts/land.sh ──
@@ -288,15 +284,27 @@ run "$E" -- TASK-1 -m x --pr -- code.txt
 git -C "$E" checkout -q br
 run "$E" -- TASK-1 -m x --ff -- moved.txt
 { [ "$rc" -eq 2 ] && has 'не ствол'; }; is "E4 --ff при ветке в корне: код 2" $?
-git -C "$E" checkout -q main; git -C "$E" worktree add -q "$E-wt" br; git -C "$E" push -q origin main 2>/dev/null || true
-git -C "$E-wt" config push.default current; echo wt > "$E-wt/moved.txt"
-run "$E-wt" -- TASK-1 -m "TASK-1: push" --no-doc "$why" --push -- moved.txt
-[ "$(grep -c "dir=$E branch=main" "$(st "$E" push.log)")" = 0 ]; is "E5 --push из ворктри не пушит ветку корня" $?
+git -C "$E" checkout -q main; git -C "$E" worktree add -q "$E-wt" br; echo wt > "$E-wt/moved.txt"
+p="$(push_n "$E")"; n="$(commits "$E-wt")"
+run "$E-wt" -- TASK-1 -m "TASK-1: wt" --no-doc "$why" --push -- moved.txt
+{ [ "$rc" -eq 2 ] && has 'добавь --ff или --pr' && [ "$(push_n "$E")" = "$p" ] && [ "$(commits "$E-wt")" = "$n" ]; }
+is "E5 из ворктри без влития — отказ: ни коммита, ни push" $?
+
+# ── G. Не запушено — не закрыто; PR догоняет корень ──
+G="$(mkrepo g)"; ready "$G"; echo стало > "$G/code.txt"
+git -C "$G" remote set-url origin "$T/нет-такого.git"
+run "$G" -- TASK-1 -m "TASK-1: код" --no-doc "$why" -- code.txt
+{ [ "$rc" -ne 0 ] && line '❌ сделано: bl-done, коммит; осталось: push'; }; is "G1 push не прошёл — не закрыто" $?
+git -C "$G" remote set-url origin "$G.git"; git -C "$G" push -q origin main
+git -C "$G" worktree add -q -b feat "$G-wt" main; echo ещё > "$G-wt/code.txt"
+run "$G-wt" -- TASK-1 -m "TASK-1: pr" --no-doc "$why" --pr -- code.txt
+{ [ "$rc" -eq 0 ] && [ "$(git -C "$G" rev-parse main)" = "$(git -C "$G-wt" rev-parse HEAD)" ]; }
+is "G2 --pr: корень догнал ствол origin" $?
 
 F="$(mkrepo f)"; ready "$F"; echo стало > "$F/code.txt"
 (cd "$F" && backlog doc create "сшивка" --plain >/dev/null) || fail "F фикстура: дока"
 run "$F" -- TASK-1 -m "TASK-1: код" -- code.txt
-line '❌ сделано: bl-done, коммит; осталось: коммит доки (назови её после --)'; is "F1 забытая дока: отказ до влития" $?
+line '❌ сделано: bl-done, коммит; осталось: коммит доки (назови её после --), push'; is "F1 забытая дока: отказ до влития" $?
 run "$F" -- TASK-1 -m "TASK-1: код" -- code.txt "backlog/docs/сшивка.md"
 [ "$rc" -eq 0 ]; is "F2 с названной докой проходит" $?
 run "$F" -- TASK-1 -m "TASK-1: код" --no-doc $'первое\n\nвторое' -- code.txt

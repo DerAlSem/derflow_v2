@@ -9,6 +9,8 @@
 # Коммитит только названные пути и файл задачи: правки чужих сессий в дереве
 # не трогает и называет. --ff и --pr — по CLAUDE.md проекта; без них есть
 # scripts/land.sh — идёт он. Ворктри, ветку и прод не трогает.
+# Не запушено — не закрыто: есть origin — push идёт без флага, а корень, который
+# читает доска, догоняет ствол; не вышло — ❌ и код 1.
 set -euo pipefail
 
 id="${1:?нужен ID задачи}"; shift
@@ -44,6 +46,15 @@ if [ "$land" = ff ] && ! trunk "$(git -C "$root" branch --show-current)"; then
   echo "bl-close.sh: в корне не ствол — --ff влил бы в чужую ветку" >&2; exit 2
 fi
 
+if [ -z "$land" ] && [ "$top" != "$(git -C "$root" rev-parse --show-toplevel)" ] \
+  && [ ! -f "$top/scripts/land.sh" ]; then
+  echo "bl-close.sh: из ворктри без влития задача не закрыта — добавь --ff или --pr" >&2; exit 2
+fi
+remote=""; if git remote get-url origin >/dev/null 2>&1; then remote=origin; fi
+
+# сам пушит, только где нет land.sh: там отправка — его дело
+auto=""; if [ -n "$remote" ] && [ ! -f "$top/scripts/land.sh" ]; then auto=1; fi
+
 did=""   # сделанные шаги, через запятую — для итоговой строки
 did_() { did="${did:+$did, }$1"; }
 landing() {  # шаг влития на данный момент: ff | pr | land.sh | пусто
@@ -59,7 +70,9 @@ landing() {  # шаг влития на данный момент: ff | pr | lan
 }
 rest() {  # «, <шаги>» — влитие и push, что ещё впереди; пусто, если их нет
   local l; l="$(landing)"
-  [ -z "$push" ] || l="${l:+$l, }push"
+  if [ -n "$push" ] || { [ -n "$auto" ] && [ "$l" != pr ]; }; then
+    l="${l:+$l, }push"
+  fi
   [ -z "$l" ] || printf ', %s' "$l"
 }
 stop() {  # stop <оставшиеся шаги>: отказ шага → «сделано; осталось», код 1
@@ -103,27 +116,39 @@ if [ -n "$(git status --porcelain)" ]; then
 fi
 
 # 3. Влитие — ровно одно; решается после коммита: новый коммит тоже вливать
+sha="$(git rev-parse HEAD)"
 case "$(landing)" in
   pr)
     git push -u origin HEAD || stop pr
     # gh pr view отдаёт и прежний PR ветки: годится открытый или влитый ровно этим HEAD
     state="$(gh pr view --json state,headRefOid --jq '.state+" "+.headRefOid' 2>/dev/null || true)"
-    if [ "$state" != "MERGED $(git rev-parse HEAD)" ]; then
+    if [ "$state" != "MERGED $sha" ]; then
       [[ "$state" = OPEN* ]] || gh pr create --fill || stop pr
       gh pr merge --merge || stop pr
     fi
-    did_ pr ;;
+    did_ pr
+    trunk_now="$(git -C "$root" branch --show-current)"
+    if trunk "$trunk_now"; then
+      { git -C "$root" fetch -q origin && git -C "$root" merge -q --ff-only "origin/$trunk_now" \
+        && git -C "$root" merge-base --is-ancestor "$sha" HEAD; } || stop "обновить корень $root"
+    fi ;;
   land.sh)
-    (cd "$top" && ./scripts/land.sh) || stop "land.sh${push:+, $push}"
-    did_ land.sh ;;
+    (cd "$top" && ./scripts/land.sh) || stop "land.sh${push:+, push}"
+    did_ land.sh
+    if [ -n "$push" ]; then git -C "$top" push ${remote:+origin HEAD} || stop push; did_ push; fi ;;
   ff)
-    git -C "$root" merge --ff-only "$(git rev-parse HEAD)" || stop "ff${push:+, $push}"
-    did_ ff ;;
+    # разошедшийся корень — отказ ДО push, иначе origin уедет мимо него
+    git -C "$root" merge-base --is-ancestor HEAD "$sha" || stop "ff${remote:+, push}"
+    if [ -n "$remote" ]; then
+      git -C "$root" push origin "$sha:refs/heads/$(git -C "$root" branch --show-current)" || stop "ff, push"
+    fi
+    git -C "$root" merge --ff-only "$sha" || stop "ff"
+    did_ ff
+    [ -z "$remote" ] || did_ push ;;
+  *)
+    if [ -n "$auto$push" ]; then
+      git -C "$top" push ${remote:+origin HEAD} || stop push
+      did_ push
+    fi ;;
 esac
-if [ -n "$push" ]; then
-  # без --ff пушить надо ветку, куда коммитили, а не корень
-  if [ "$land" = ff ]; then git -C "$root" push || stop push
-  else git -C "$top" push || stop push; fi
-  did_ push
-fi
 echo "✅ сделано: $did"
