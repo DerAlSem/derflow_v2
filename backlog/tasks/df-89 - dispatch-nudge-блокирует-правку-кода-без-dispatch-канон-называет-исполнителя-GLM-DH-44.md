@@ -3,14 +3,13 @@ id: DF-89
 title: >-
   dispatch-nudge блокирует правку кода без dispatch; канон называет исполнителя
   GLM (DH-44)
-status: In Progress
-assignee:
-  - '@df/dh44-dispatch-deny'
+status: To Do
+assignee: []
 created_date: '2027-01-01T09:30:06Z'
-updated_date: '2027-01-01T09:30:31Z'
+updated_date: '2027-01-01T09:30:53Z'
 field_updated_at:
-  status: '2027-01-01T09:30:31.537Z'
-  assignee: '2027-01-01T09:30:31.537Z'
+  status: '2027-01-01T09:30:53.222Z'
+  assignee: '2027-01-01T09:30:53.222Z'
 labels: []
 dependencies: []
 priority: high
@@ -21,6 +20,9 @@ workflow_history:
   - at: '2027-01-01T09:30:31Z'
     from: To Do
     status: In Progress
+  - at: '2027-01-01T09:30:53Z'
+    from: In Progress
+    status: To Do
 ---
 
 ## Description
