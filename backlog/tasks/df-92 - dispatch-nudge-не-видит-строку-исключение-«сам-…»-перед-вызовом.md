@@ -1,15 +1,15 @@
 ---
 id: DF-92
 title: 'dispatch-nudge не видит строку-исключение «сам: …» перед вызовом'
-status: In Progress
+status: Done
 assignee:
   - '@df/dispatch-nudge-line'
 created_date: '2027-01-01T10:49:42Z'
-updated_date: '2027-01-01T11:02:57Z'
+updated_date: '2027-01-01T11:21:58Z'
 field_updated_at:
-  status: '2027-01-01T10:50:09.713Z'
+  status: '2027-01-01T11:21:58.880Z'
   assignee: '2027-01-01T10:50:09.713Z'
-  content: '2027-01-01T11:02:57.651Z'
+  content: '2027-01-01T11:21:58.151Z'
 labels: []
 dependencies: []
 ordinal: 95000
@@ -25,6 +25,9 @@ workflow_history:
     checked: {ac: [2]}
   - at: '2027-01-01T11:02:57Z'
     checked: {ac: [3]}
+  - at: '2027-01-01T11:21:58Z'
+    from: In Progress
+    status: Done
 ---
 
 ## Description
@@ -44,4 +47,12 @@ workflow_history:
 
 <!-- SECTION:NOTES:BEGIN -->
 Причина (01.01.2027): текст между вызовами инструментов Claude Code пишет в транскрипт позже вызова хука, а в сессии DF-92 — только блоками thinking пересказом, без строки «сам:». Первые два отказа в gmb_v2 правильные: строки не было. Решение: хук принимает комментарий «# сам: …» в Bash-команде; путь через текст оставлен.
+
+Дока не менялась: doc-17 обновлена в db64bd1: ветка DF-91 держала доку и внесла сценарий сама
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+dispatch-nudge принимает «# сам: …» комментарием в Bash-команде: заявление обычным текстом между вызовами транскрипт получает поздно или только thinking-пересказом. Код — 0adc4a6, сценарий в doc-17 — db64bd1 (внесён сессией DF-91).
+<!-- SECTION:FINAL_SUMMARY:END -->
