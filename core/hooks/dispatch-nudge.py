@@ -1,30 +1,39 @@
 #!/usr/bin/env python3
-"""Правка исходника без dispatch — отказ, пока сессия не назвала себя исполнителем (DF-89; DF-72).
+"""Правка исходника без запуска GLM — отказ, пока сессия не назвала себя исполнителем (DF-91; DF-89; DF-72).
 
 Канон derflow: реализацию полос B/C и разведку по коду делает GLM через
 `dispatch`, а сессия читает канон и правит сама. Хук отклоняет КАЖДУЮ правку
-исходника, пока в сессии не выполнено одно из двух:
+исходника, пока нет ни одного из четырёх; найденное ставит маркер
+~/.claude/tmp/dispatch-nudge/<session_id>. Сама команда `dispatch` маркер НЕ
+ставит — отказавший запуск блок не снимает:
 
-- запускали `dispatch` — маркер ~/.claude/tmp/dispatch-nudge/<session_id> ставит
-  Bash-команда с `dispatch` в позиции команды (начало строки или после `;&|(`,
-  можно с путём); `command -v dispatch`, `grep dispatch`, `cat dispatch.py`
-  запуском не считаются;
+- GLM запущен: в журнале харнесса (${HARNESS_HOME:-~/.harness}/journal.jsonl)
+  есть {"type":"launch","data":{"by":"<session_id>",…}}. Журнал десятки
+  мегабайт — json разбирается только у строк с session_id; нет файла или битая
+  строка — не найдено;
 - в самой Bash-команде есть строка-комментарий `# сам: …` (DF-92): tool_input
   хук видит всегда. Для Write/Edit — таким Bash-вызовом до правки. Тела heredoc
   в cat/tee не считаются;
 - в transcript_path есть видимый текст ассистента (блок "type":"text" записи
   "type":"assistant") со строкой, начинающейся с `сам: полоса A`, `сам: Dx`,
   `сам: F` или `сам: исполнитель: нет` (регистр «сам» любой; отступ допустим,
-  маркер списка и цитата — нет). Найденная строка ставит тот же маркер.
-  Thinking, tool_use, tool_result, сообщения пользователя и записи субагентов
-  не считаются; «понимание уже в контексте» — не основание.
+  маркер списка и цитата — нет). Thinking, tool_use, tool_result, сообщения
+  пользователя и записи субагентов не считаются; «понимание уже в контексте» —
+  не основание.
   Путь ненадёжный: текст между вызовами Claude Code может записать позже вызова
-  хука или только пересказом в thinking, без этой строки (замер 01.01.2027).
+  хука или только пересказом в thinking, без этой строки (замер 01.01.2027);
+- владелец разрешил: `сам: разрешаю` (регистр «сам» любой) в записи
+  "type":"user" без isSidechain, isMeta, isCompactSummary — набранный текст
+  (message.content строкой или блок "type":"text") со строки, начинающейся с
+  `сам: разрешаю` (отступ допустим, маркер списка и цитата — нет), либо значение
+  в toolUseResult.answers (ответ на AskUserQuestion: вопрос → ответ) — где угодно.
+  Текст ассистента, thinking, tool_use, content tool_result и ключ-вопрос
+  не считаются.
 
 PreToolUse Bash|Write|Edit|NotebookEdit, формат Claude Code: JSON на stdin,
 отказ — stdout {"hookSpecificOutput": {"hookEventName": "PreToolUse",
 "permissionDecision": "deny", "permissionDecisionReason": …}}, код 0. Нет или
-не читается transcript_path — строки не найдено, отказ. Мусорный вход и любая
+не читается transcript_path или журнал — не найдено, отказ. Мусорный вход и любая
 своя ошибка — молча, код 0: сломанный сторож не имеет права остановить сессию.
 
 Правка исходника — Write/Edit/NotebookEdit по file_path/notebook_path либо
@@ -58,8 +67,6 @@ import json, os, re, shlex, shutil, subprocess, sys, time
 MARK_DIR = os.path.expanduser("~/.claude/tmp/dispatch-nudge")
 EXT = ("py js mjs cjs ts tsx jsx vue svelte go rs rb php java kt swift c h cc cpp hpp "
        "cs css scss html sql sh bash zsh lua dart").split()
-DISPATCH_RUN = re.compile(r"(?:^|[;&|(\n])\s*(?:(?:\w+=\S*|nohup|env|time|exec|timeout\s+\S+)\s+)*"
-                          r"(?:[\w.@%+=~$-]+/)?dispatch\b")
 # `2>`, `>&2`, `->`, `=>` — не запись в файл
 REDIRECT = re.compile(r"(?<![\d<>=-])>{1,2}\|?\s*[\"']?([^\s;&|<>()`\"']+)")
 TEE = re.compile(r"\btee\s+([^;&|\n]*)")
@@ -67,9 +74,8 @@ TEE = re.compile(r"\btee\s+([^;&|\n]*)")
 WRITER = re.compile(r"\b(?:sed|perl)\b(?:'[^']*'|\"[^\"]*\"|[^;&|\n'\"])*?\s(?:--in-?place|-[a-zA-Z]*i)"
                     r"|\.(?:write_text|write_bytes)\s*\("
                     r"|\bopen\s*\((?:[^;()]|\([^()]*\)){0,200}?[,=]\s*['\"][wax][bt+]*['\"]")
-# текст heredoc и кавычек — не запуск команды; группа 1 — строка открытия целиком
+# текст heredoc — не запись; группа 1 — строка открытия целиком
 HEREDOC = re.compile(r"([^\n]*?<<-?[ \t]*[\"']?(\w+)[^\n]*\n).*?^[ \t]*\2[ \t]*$", re.S | re.M)
-QUOTED = re.compile(r"'[^']*'|\"[^\"]*\"")
 # интерпретатор читает heredoc — его тело код, а не данные
 INTERP = re.compile(r"(?:^|[;&|(\n])\s*(?:\w+=\S+\s+)*(?:[\w./-]+/)?"
                     r"(?:python[\d.]*|node|deno|bun|perl|ruby|php|lua|(?:ba|z|da)?sh)(?:\s+-[\w.-]*)*\s*$")
@@ -79,6 +85,9 @@ SAM = re.compile(r"^[ \t]*(?i:сам):[ \t]*(?:полоса[ \t]+A\b|Dx\b|F\b|и
 SAM_CMD = re.compile(r"(?m)^[ \t]*#[ \t]*" + SAM.pattern.removeprefix(r"^[ \t]*"))
 # фильтр строк до json: «сам:» влоб или с экранированной кириллицей (\u0441 = с)
 SAM_RAW = re.compile(r"(?i)(?:с|\\u0441|\\u0421)(?:а|\\u0430|\\u0410)(?:м|\\u043c|\\u041c):")
+# ответ владельца на отказ «сам: разрешаю»: набранный текст — с начала строки, ответ на вопрос — где угодно
+ALLOW = re.compile(r"^[ \t]*(?i:сам):[ \t]*разрешаю", re.M)
+ALLOW_IN = re.compile(r"(?i:сам):[ \t]*разрешаю")
 SRC_PATH = re.compile(r"(?<![\w.-])[\w./~$-]*\.(?:" + "|".join(EXT) + r")(?!\w)")
 QUIET_PATH = re.compile(r"/(?:backlog|\.zstate|\.claude/handoff|scratchpad)/"
                         r"|^/(?:private/)?tmp/claude-")
@@ -144,12 +153,52 @@ def deny(full):
             "хендофф «только чтение».\n"
             "Исключение — строка `# сам: …` в Bash-команде (для Edit/Write — таким вызовом до правки), одна из:\n"
             "`сам: полоса A` · `сам: Dx` · `сам: F` · `сам: исполнитель: нет`\n"
+            "`dispatch` отказал или GLM не стартовал — стоп: спроси владельца вопросом с вариантами и "
+            "рекомендацией; вариант „делать самому“ содержит `сам: разрешаю`.\n"
+            "Запуск в фоне — блок снимется, когда в журнале появится launch: подожди и повтори.\n"
             "Каталог грязный (чужие правки) — закоммить своё или возьми отдельный ворктри.")}},
         ensure_ascii=False))
 
 
+def launched(sid):
+    """Есть ли в журнале харнесса (${HARNESS_HOME:-~/.harness}/journal.jsonl) запуск этой сессией:
+    {"type":"launch","data":{"by":"<session_id>",…}}. Файл десятки мегабайт — json разбирается
+    только у строк с session_id; нет файла или битая строка — не найдено."""
+    try:
+        with open(os.path.join(os.environ.get("HARNESS_HOME") or os.path.expanduser("~/.harness"),
+                               "journal.jsonl"), encoding="utf-8", errors="replace") as f:
+            for line in f:
+                if sid not in line:
+                    continue
+                try:
+                    r = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(r, dict) and r.get("type") == "launch" and \
+                        isinstance(r.get("data"), dict) and r["data"].get("by") == sid:
+                    return True
+    except OSError:
+        pass  # нет или не читается — запуска не найдено
+    return False
+
+
+def owner_allows(r, c):
+    """Ответ владельца «сам: разрешаю» в записи "type":"user": набранный текст (c — строка или
+    блоки, у блока text) — с начала строки; ответ на AskUserQuestion (toolUseResult.answers:
+    вопрос → ответ) — где угодно в значении. Ключ-вопрос не считается."""
+    if (isinstance(c, str) and ALLOW.search(c)) or \
+            (isinstance(c, list) and any(isinstance(b, dict) and b.get("type") == "text"
+                                          and isinstance(b.get("text"), str) and ALLOW.search(b["text"])
+                                          for b in c)):
+        return True
+    tur = r.get("toolUseResult")
+    a = tur.get("answers") if isinstance(tur, dict) else None
+    return isinstance(a, dict) and any(isinstance(v, str) and ALLOW_IN.search(v) for v in a.values())
+
+
 def said_self(path, seen):
-    """Есть ли в transcript_path строка-исключение «сам: …» в видимом тексте ассистента."""
+    """Есть ли в transcript_path строка-исключение: «сам: …» в видимом тексте ассистента
+    или «сам: разрешаю» от владельца (запись "type":"user" без isSidechain/isMeta/isCompactSummary)."""
     if not isinstance(path, str) or not path:
         return False
     try:
@@ -165,13 +214,16 @@ def said_self(path, seen):
                     r = json.loads(line)
                 except ValueError:
                     continue
-                if not isinstance(r, dict) or r.get("type") != "assistant" or r.get("isSidechain"):
+                if not isinstance(r, dict) or r.get("isSidechain"):
                     continue
                 m = r.get("message")
                 c = m.get("content") if isinstance(m, dict) else None
-                if isinstance(c, list) and any(isinstance(b, dict) and b.get("type") == "text"
-                                               and isinstance(b.get("text"), str) and SAM.search(b["text"])
-                                               for b in c):
+                if r.get("type") == "assistant" and isinstance(c, list) and any(
+                        isinstance(b, dict) and b.get("type") == "text"
+                        and isinstance(b.get("text"), str) and SAM.search(b["text"]) for b in c):
+                    return True
+                if r.get("type") == "user" and not (r.get("isMeta") or r.get("isCompactSummary")) \
+                        and owner_allows(r, c):
                     return True
     except OSError:
         return False  # нет или не читается — строки не найдено
@@ -219,9 +271,6 @@ def run():
         cmd = ti.get("command")
         if not isinstance(cmd, str):
             return
-        if DISPATCH_RUN.search(QUOTED.sub("''", HEREDOC.sub(r"\1", cmd))):
-            touch(mark)
-            return
         body = without_data(cmd)
         if SAM_CMD.search(body):
             touch(mark)
@@ -244,7 +293,7 @@ def run():
     for p in paths:
         full = abspath(p, base)
         if "$" not in full and not quiet(full):  # нераскрытая переменная — цель неизвестна
-            if said_self_wait(ev.get("transcript_path")):
+            if launched(sid) or said_self_wait(ev.get("transcript_path")):
                 touch(mark)
             else:
                 deny(full)
