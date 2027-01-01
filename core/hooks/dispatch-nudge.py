@@ -9,12 +9,17 @@
   Bash-команда с `dispatch` в позиции команды (начало строки или после `;&|(`,
   можно с путём); `command -v dispatch`, `grep dispatch`, `cat dispatch.py`
   запуском не считаются;
+- в самой Bash-команде есть строка-комментарий `# сам: …` (DF-92): tool_input
+  хук видит всегда. Для Write/Edit — таким Bash-вызовом до правки. Тела heredoc
+  в cat/tee не считаются;
 - в transcript_path есть видимый текст ассистента (блок "type":"text" записи
   "type":"assistant") со строкой, начинающейся с `сам: полоса A`, `сам: Dx`,
   `сам: F` или `сам: исполнитель: нет` (регистр «сам» любой; отступ допустим,
   маркер списка и цитата — нет). Найденная строка ставит тот же маркер.
   Thinking, tool_use, tool_result, сообщения пользователя и записи субагентов
   не считаются; «понимание уже в контексте» — не основание.
+  Путь ненадёжный: текст между вызовами Claude Code может записать позже вызова
+  хука или только пересказом в thinking, без этой строки (замер 01.01.2027).
 
 PreToolUse Bash|Write|Edit|NotebookEdit, формат Claude Code: JSON на stdin,
 отказ — stdout {"hookSpecificOutput": {"hookEventName": "PreToolUse",
@@ -70,6 +75,8 @@ INTERP = re.compile(r"(?:^|[;&|(\n])\s*(?:\w+=\S+\s+)*(?:[\w./-]+/)?"
                     r"(?:python[\d.]*|node|deno|bun|perl|ruby|php|lua|(?:ba|z|da)?sh)(?:\s+-[\w.-]*)*\s*$")
 # строка-исключение: с начала строки (отступ — пробелы), без маркера списка и цитаты
 SAM = re.compile(r"^[ \t]*(?i:сам):[ \t]*(?:полоса[ \t]+A\b|Dx\b|F\b|исполнитель:[ \t]*нет\b)", re.M)
+# та же строка комментарием в самой команде
+SAM_CMD = re.compile(r"(?m)^[ \t]*#[ \t]*" + SAM.pattern.removeprefix(r"^[ \t]*"))
 # фильтр строк до json: «сам:» влоб или с экранированной кириллицей (\u0441 = с)
 SAM_RAW = re.compile(r"(?i)(?:с|\\u0441|\\u0421)(?:а|\\u0430|\\u0410)(?:м|\\u043c|\\u041c):")
 SRC_PATH = re.compile(r"(?<![\w.-])[\w./~$-]*\.(?:" + "|".join(EXT) + r")(?!\w)")
@@ -135,7 +142,7 @@ def deny(full):
             f"⛔ Правка исходника без dispatch: {what}.\n"
             "Реализацию отдай GLM: `dispatch <ворктри> <задача> <хендофф.md>`; разведку — тем же, "
             "хендофф «только чтение».\n"
-            "Исключение — отдельной строкой в ответе, ровно одна из:\n"
+            "Исключение — строка `# сам: …` в Bash-команде (для Edit/Write — таким вызовом до правки), одна из:\n"
             "`сам: полоса A` · `сам: Dx` · `сам: F` · `сам: исполнитель: нет`\n"
             "Каталог грязный (чужие правки) — закоммить своё или возьми отдельный ворктри.")}},
         ensure_ascii=False))
@@ -216,6 +223,9 @@ def run():
             touch(mark)
             return
         body = without_data(cmd)
+        if SAM_CMD.search(body):
+            touch(mark)
+            return
         paths = [t for t in REDIRECT.findall(body) + tee_targets(body) if is_src(t)]
         if WRITER.search(body):
             paths += SRC_PATH.findall(body)

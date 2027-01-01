@@ -76,7 +76,7 @@ def denies(name, tool, ti, **kw):
     except (ValueError, KeyError, TypeError):
         text, shape = "", False
     good = shape and rc == 0 and not err and "dispatch <ворктри> <задача> <хендофф.md>" in text \
-        and "только чтение" in text and all(s in text for s in SELF) and "грязн" in text.lower() \
+        and "только чтение" in text and all(s in text for s in SELF) and "# сам: " in text and "грязн" in text.lower() \
         and text.count("\n") < 6 and not os.path.exists(os.path.join(MARKS, kw.get("sid") or f"s{n}"))
     mark(name, good, f"код {rc}, {out[:200]} {err[:200]}")
     return text
@@ -215,6 +215,17 @@ try:
         f.write(json.dumps(A(T("сам: F")), ensure_ascii=False) + "\n")
     silent("та же строка в конце большого транскрипта — молчит", "Edit", {"file_path": "a.py"}, tp=big)
     mark("большой транскрипт прочитан быстрее 5 с", time.monotonic() - t0 < 5)
+
+    # --- заявление в самом вызове: транскрипт не нужен (DF-92) ------------------
+    for i, c in enumerate(("# сам: полоса A\necho x > a.py", "cd sub\n  # Сам: Dx — причина\necho x > a.py",
+                           "python3 - <<E\n# сам: F\nopen('a.py', 'w')\nE", "# сам: исполнитель: нет")):
+        sid = f"call-{os.getpid()}-{i}"
+        silent(f"заявление в команде: {c!r}", "Bash", {"command": c}, sid=sid)
+        silent(f"после {c!r} Edit молчит", "Edit", {"file_path": "a.py"}, sid=sid)
+    for what, c in (("в echo", "echo 'сам: Dx' > a.py"), ("иная полоса", "# сам: полоса B\necho x > a.py"),
+                    ("хвостом строки", "echo x > a.py  # сам: Dx"),
+                    ("в heredoc-данных", "cat > a.py <<E\n# сам: Dx\nE")):
+        denies(f"заявление {what} — не снимает", "Bash", {"command": c})
 
     # --- heredoc: данные — не запись; код интерпретатора и цель редиректа — запись ---
     H = "s-heredoc"
