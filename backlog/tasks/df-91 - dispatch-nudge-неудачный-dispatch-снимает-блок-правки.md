@@ -1,13 +1,14 @@
 ---
 id: DF-91
 title: 'dispatch-nudge: неудачный dispatch снимает блок правки'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@glm'
 created_date: '2027-01-01T10:14:54Z'
-updated_date: '2027-01-01T10:41:28Z'
+updated_date: '2027-01-01T10:41:38Z'
 field_updated_at:
-  status: '2027-01-01T10:41:28.407Z'
-  assignee: '2027-01-01T10:41:28.407Z'
+  status: '2027-01-01T10:41:38.681Z'
+  assignee: '2027-01-01T10:41:38.681Z'
   content: '2027-01-01T10:39:48.234Z'
 labels: []
 dependencies: []
@@ -24,6 +25,9 @@ workflow_history:
   - at: '2027-01-01T10:41:28Z'
     from: In Progress
     status: To Do
+  - at: '2027-01-01T10:41:38Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
