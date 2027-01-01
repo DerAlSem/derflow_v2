@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Проба dispatch-nudge.py на фиктивном репозитории (DF-72, 10.12.2026).
+"""Проба dispatch-nudge.py на фиктивном репозитории (DF-72, 10.12.2026; отказ — DF-89, 01.01.2027).
 
     python3 core/scripts/check-dispatch-nudge.py                  # хук того же чекаута
     HOOK=/путь/к/копии python3 core/scripts/check-dispatch-nudge.py
@@ -9,13 +9,15 @@
 
 HOME, репозиторий и PATH — во временном каталоге: в PATH только git и (если
 не сказано иное) фальшивый dispatch. У каждой пробы своя сессия, кроме проб
-защёлки «раз за сессию». GIT_* сессии, где идёт прогон, до хука не доезжают.
+повтора и строки «сам: …»; транскрипт — свой файл на пробу, где он нужен.
+GIT_* сессии, где идёт прогон, до хука не доезжают.
 """
-import json, os, shutil, subprocess, sys, tempfile
+import json, os, shutil, subprocess, sys, tempfile, time
 
 SC = os.path.dirname(os.path.realpath(__file__))
 HOOK = os.environ.get("HOOK") or os.path.join(os.path.dirname(SC), "hooks", "dispatch-nudge.py")
 PY = sys.executable
+SELF = ["сам: полоса A", "сам: Dx", "сам: F", "сам: исполнитель: нет"]
 ok = True
 
 
@@ -42,12 +44,14 @@ ENV.update(HOME=HOME, PATH=WITH + ":/usr/bin:/bin")
 n = 0
 
 
-def hook(tool, ti, cwd=REPO, sid=None, env=None, agent_id=None, raw=None):
-    """(stdout, stderr, код) одного вызова хука; sid=None — свежая сессия."""
+def hook(tool, ti, cwd=REPO, sid=None, env=None, agent_id=None, raw=None, tp=None):
+    """(stdout, stderr, код) одного вызова хука; sid=None — свежая сессия, tp — transcript_path."""
     global n
     n += 1
     ev = {"hook_event_name": "PreToolUse", "session_id": sid or f"s{n}", "cwd": cwd,
           "tool_name": tool, "tool_input": ti}
+    if tp:
+        ev["transcript_path"] = tp
     if agent_id:
         ev["agent_id"] = agent_id
     p = subprocess.run([PY, HOOK], input=raw if raw is not None else json.dumps(ev),
@@ -61,19 +65,49 @@ def silent(name, tool, ti, **kw):
     mark(name, rc == 0 and not out and not err, f"код {rc}, {out[:160]} {err[:160]}")
 
 
-def nudges(name, tool, ti, **kw):
+def denies(name, tool, ti, **kw):
+    """Отказ: форма deny, код 0; причина называет dispatch, четыре «сам: …» и грязный каталог; маркера нет."""
     out, err, rc = hook(tool, ti, **kw)
     try:
         h = json.loads(out)["hookSpecificOutput"]
-        text = h["additionalContext"]
-        shape = list(h) == ["hookEventName", "additionalContext"] and \
-            h["hookEventName"] == "PreToolUse" and isinstance(text, str)
+        text = h["permissionDecisionReason"]
+        shape = list(h) == ["hookEventName", "permissionDecision", "permissionDecisionReason"] and \
+            h["hookEventName"] == "PreToolUse" and h["permissionDecision"] == "deny" and isinstance(text, str)
     except (ValueError, KeyError, TypeError):
         text, shape = "", False
-    good = shape and rc == 0 and not err and "реализац" in text and "разведк" in text \
-        and text.count("\n") < 4
+    good = shape and rc == 0 and not err and "dispatch <ворктри> <задача> <хендофф.md>" in text \
+        and "только чтение" in text and all(s in text for s in SELF) and "грязн" in text.lower() \
+        and text.count("\n") < 6 and not os.path.exists(os.path.join(MARKS, kw.get("sid") or f"s{n}"))
     mark(name, good, f"код {rc}, {out[:200]} {err[:200]}")
     return text
+
+
+TR = os.path.join(tmp, "transcripts")
+os.makedirs(TR)
+tn = 0
+
+
+def tr(*recs, esc=False):
+    """Файл транскрипта из записей: словарь — строка json (esc — кириллица как \\uXXXX), строка — как есть."""
+    global tn
+    tn += 1
+    p = os.path.join(TR, f"t{tn}.jsonl")
+    with open(p, "w", encoding="utf-8") as f:
+        for r in recs:
+            f.write((r if isinstance(r, str) else json.dumps(r, ensure_ascii=esc)) + "\n")
+    return p
+
+
+def A(*blocks, **extra):
+    return {"type": "assistant", "message": {"role": "assistant", "content": list(blocks)}, **extra}
+
+
+def U(*blocks):
+    return {"type": "user", "message": {"role": "user", "content": list(blocks)}}
+
+
+def T(text):
+    return {"type": "text", "text": text}
 
 
 os.makedirs(os.path.join(REPO, "sub"))
@@ -93,10 +127,10 @@ scratch = None
 try:
     mark("хук исполняемый (в settings.json — без python3)", os.access(HOOK, os.X_OK))
 
-    # --- каждый вид записи из списка — напоминание ---------------------------
-    nudges("Edit file_path", "Edit", {"file_path": "a.py"})
-    nudges("Write file_path в подкаталоге", "Write", {"file_path": "sub/b.py"})
-    nudges("NotebookEdit notebook_path", "NotebookEdit", {"notebook_path": "c.py"})
+    # --- каждый вид записи из списка — отказ ---------------------------
+    denies("Edit file_path", "Edit", {"file_path": "a.py"})
+    mark("отказ называет файл", "sub/b.py" in denies("Write file_path в подкаталоге", "Write", {"file_path": "sub/b.py"}))
+    denies("NotebookEdit notebook_path", "NotebookEdit", {"notebook_path": "c.py"})
     for what, c in [
             ("> f", "echo x > d.py"),
             (">> f", "echo x >> e.py"),
@@ -109,24 +143,87 @@ try:
             ("open(…, 'w')", "python3 -c \"open('l.py', 'w').write('x')\""),
             ("open(…, 'a')", "python3 -c \"open('m.py', 'a').write('x')\""),
             ("heredoc > f", "cat > o.py <<'EOF'\nprint(1)\nEOF")]:
-        nudges(f"Bash {what}", "Bash", {"command": c})
+        denies(f"Bash {what}", "Bash", {"command": c})
 
     # --- относительный путь: от `cd` в начале команды, иначе от cwd -----------
-    nudges("cd <репозиторий> в начале команды — цель в репозитории", "Bash",
+    denies("cd <репозиторий> в начале команды — цель в репозитории", "Bash",
            {"command": f"cd {REPO} && echo x > n.py"}, cwd=OUT)
-    nudges("cd sub в начале команды — цель в подкаталоге", "Bash",
+    denies("cd sub в начале команды — цель в подкаталоге", "Bash",
            {"command": "cd sub && echo x > n.py"})
     silent("та же запись без cd из каталога вне git", "Bash", {"command": "echo x > n.py"}, cwd=OUT)
     silent("cd в начале команды ведёт мимо репозитория, cwd события — в нём", "Bash",
            {"command": f"cd {OUT} && echo x > n.py"}, cwd=REPO)
 
-    # --- раз за сессию ---------------------------------------------------------
+    # --- отказ повторяется, пока нет строки «сам: …» -------------------------
     S = "s-once"
-    nudges("первая правка — напоминание", "Edit", {"file_path": "a.py"}, sid=S)
-    mark("после напоминания маркер стоит", os.path.isfile(os.path.join(MARKS, S)))
-    silent("повтор — молчит", "Edit", {"file_path": "a.py"}, sid=S)
-    silent("повтор другим инструментом — молчит", "Bash", {"command": "echo x > b.py"}, sid=S)
-    nudges("другая сессия — своё напоминание", "Edit", {"file_path": "a.py"}, sid=S + "-2")
+    denies("первая правка — отказ", "Edit", {"file_path": "a.py"}, sid=S)
+    mark("после отказа маркера нет", not os.path.exists(os.path.join(MARKS, S)))
+    denies("повтор — снова отказ", "Edit", {"file_path": "a.py"}, sid=S)
+    denies("повтор другим инструментом — снова отказ", "Bash", {"command": "echo x > b.py"}, sid=S)
+    silent("строка «сам: …» появилась — правка молчит", "Edit", {"file_path": "a.py"}, sid=S,
+           tp=tr(A(T("Канон читал, причину ищу здесь.\nсам: Dx"))))
+    mark("найденная строка ставит маркер", os.path.isfile(os.path.join(MARKS, S)))
+    silent("дальше — молчит и без транскрипта", "Edit", {"file_path": "a.py"}, sid=S)
+    denies("другая сессия — свой отказ", "Edit", {"file_path": "a.py"}, sid=S + "-2")
+
+    # --- каждая из четырёх строк «сам: …» снимает блок -------------------------
+    for i, (what, line) in enumerate([
+            ("полоса A", "сам: полоса A — переименование"), ("Dx", "сам: Dx: ищу причину"),
+            ("F", "сам: F"), ("исполнитель: нет", "сам: исполнитель: нет в CLAUDE.md"),
+            ("отступ", "    сам: Dx"), ("регистр «сам»", "Сам: F"), ("САМ", "САМ: исполнитель: нет"),
+            ("после другого текста", "Канон читал.\n\nсам: полоса A")]):
+        sid = f"self-{os.getpid()}-{i}"
+        silent(f"строка «сам: …»: {what} — правка молчит", "Edit", {"file_path": "a.py"}, sid=sid,
+               tp=tr(A(T(line))))
+        mark(f"строка «сам: …»: {what} — маркер стоит", os.path.isfile(os.path.join(MARKS, sid)))
+    silent("строка «сам: …» с экранированной кириллицей — правка молчит", "Edit", {"file_path": "a.py"},
+           tp=tr(A(T("Сам: Dx")), esc=True))
+    for what, r in (
+            ("в thinking", A({"type": "thinking", "thinking": "сам: Dx"})),
+            ("в tool_use", A({"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": "echo сам: Dx"}})),
+            ("в сообщении пользователя", U(T("сам: Dx"))),
+            ("в tool_result", U({"type": "tool_result", "tool_use_id": "t1", "content": "сам: Dx"})),
+            ("в записи субагента", A(T("сам: Dx"), isSidechain=True)),
+            ("в середине фразы", A(T("Причина — сам: Dx"))),
+            ("после маркера списка", A(T("- сам: Dx"))),
+            ("в цитате", A(T("> сам: Dx"))),
+            ("с иной полосой", A(T("сам: полоса B"))),
+            ("с иной причиной", A(T("сам: понимание уже в контексте"))),
+            ("в записи другого типа", {"type": "api-request-blob", "message": {"content": [T("сам: Dx")]}})):
+        denies(f"строка «сам: …» {what} — не снимает", "Edit", {"file_path": "a.py"}, tp=tr(r))
+    for what, kw in (("нет", {}), ("файла нет", {"tp": os.path.join(TR, "nope.jsonl")}), ("не читается", {"tp": TR})):
+        denies(f"transcript_path {what} — отказ", "Edit", {"file_path": "a.py"}, **kw)
+    silent("мусорная строка перед «сам: …» не мешает", "Edit", {"file_path": "a.py"},
+           tp=tr("{недописано", A(T("сам: F"))))
+    # таймаут хука в settings.json — 5 с; строка-наполнитель ~17 КБ, 2000 строк ≈ 33 МБ
+    filler = json.dumps(U({"type": "tool_result", "tool_use_id": "t", "content": "Привет, мир. " * 300})) + "\n"
+    big = os.path.join(TR, "big.jsonl")
+    with open(big, "w", encoding="utf-8") as f:
+        f.write(filler * 2000)
+    t0 = time.monotonic()
+    out, err, rc = hook("Edit", {"file_path": "a.py"}, tp=big)
+    mark(f"транскрипт {os.path.getsize(big) // 2**20} МБ без «сам: …» — отказ быстрее 5 с",
+         rc == 0 and not err and '"deny"' in out and time.monotonic() - t0 < 5, f"код {rc}, {out[:160]} {err[:160]}")
+    t0 = time.monotonic()
+    with open(big, "a", encoding="utf-8") as f:
+        f.write(json.dumps(A(T("сам: F")), ensure_ascii=False) + "\n")
+    silent("та же строка в конце большого транскрипта — молчит", "Edit", {"file_path": "a.py"}, tp=big)
+    mark("большой транскрипт прочитан быстрее 5 с", time.monotonic() - t0 < 5)
+
+    # --- heredoc: данные — не запись; код интерпретатора и цель редиректа — запись ---
+    H = "s-heredoc"
+    for what, c in (
+            ("хендофф через cat", "cat > h.md <<'EOF'\nправка: sed -i '' x.py и y.py\nEOF"),
+            ("сообщение коммита", "git commit -m \"$(cat <<'EOF'\nDF-1: sed -i x.py, perl -pi y.py\nEOF\n)\""),
+            ("через tee", "tee notes.md <<'EOF'\nsed -i '' x.py\nEOF"),
+            ("с именем .sh в теле", "cat > h.md <<'EOF'\nсм. foo.sh\nsed -i '' x.py\nEOF")):
+        silent(f"heredoc-данные ({what}) — не запись", "Bash", {"command": c}, sid=H)
+    mark("heredoc-данные маркера не ставят", not os.path.exists(os.path.join(MARKS, H)))
+    for what, c in (
+            ("цель tee", "cat <<'EOF' | tee -a p.py\nx = 1\nEOF"),
+            ("интерпретатор bash", "bash -s <<E\nsed -i '' x.py\nE"),
+            ("интерпретатор после cd", f"cd {REPO} && python3 - <<E\nopen('q.py', 'w')\nE")):
+        denies(f"heredoc: {what} — отказ", "Bash", {"command": c})
 
     # --- запуск dispatch глушит, упоминание — нет ------------------------------
     D = "s-dispatch"
@@ -140,7 +237,7 @@ try:
     for c in ("command -v dispatch", "grep dispatch a.py", "cat dispatch.py", "echo dispatch"):
         silent(f"упоминание dispatch: {c}", "Bash", {"command": c}, sid=M)
     mark("упоминание dispatch маркера не ставит", not os.path.exists(os.path.join(MARKS, M)))
-    nudges("после command -v dispatch правка — напоминание", "Edit", {"file_path": "a.py"}, sid=M)
+    denies("после command -v dispatch правка — отказ", "Edit", {"file_path": "a.py"}, sid=M)
 
     # --- условия молчания --------------------------------------------------------
     for what, p in (("backlog/", "backlog/tasks/x.py"), (".claude/handoff/", ".claude/handoff/x.py"),
@@ -168,18 +265,18 @@ try:
             ("внутри строки", "Проект пишет «исполнитель: нет» — делай сам.\n"),
             ("другим текстом", "исполнитель: GLM через dispatch\n")):
         open(CL, "w", encoding="utf-8").write(text)
-        nudges(f"CLAUDE.md «исполнитель: нет» {what} — не отключает", "Edit", {"file_path": "a.py"})
+        denies(f"CLAUDE.md «исполнитель: нет» {what} — не отключает", "Edit", {"file_path": "a.py"})
     open(os.path.join(REPO, "sub", "CLAUDE.md"), "w", encoding="utf-8").write("исполнитель: нет\n")
-    nudges("CLAUDE.md не в корне репозитория — не отключает", "Edit", {"file_path": "sub/c.py"})
+    denies("CLAUDE.md не в корне репозитория — не отключает", "Edit", {"file_path": "sub/c.py"})
     os.unlink(CL)
     os.unlink(os.path.join(REPO, "sub", "CLAUDE.md"))
-    nudges("без CLAUDE.md в корне — напоминание", "Edit", {"file_path": "a.py"})
+    denies("без CLAUDE.md в корне — отказ", "Edit", {"file_path": "a.py"})
 
     silent("dispatch не найден в PATH", "Edit", {"file_path": "a.py"},
            env={"PATH": WITHOUT + ":/usr/bin:/bin"})
     silent("dispatch не найден в PATH, Bash-запись", "Bash", {"command": "echo x > b.py"},
            env={"PATH": WITHOUT + ":/usr/bin:/bin"})
-    nudges("с dispatch в PATH та же правка — напоминание", "Edit", {"file_path": "a.py"})
+    denies("с dispatch в PATH та же правка — отказ", "Edit", {"file_path": "a.py"})
     silent("субагент (agent_id)", "Edit", {"file_path": "a.py"}, agent_id="a1")
     silent("субагент (agent_id), Bash-запись", "Bash", {"command": "echo x > b.py"}, agent_id="a1")
 
@@ -197,7 +294,7 @@ try:
                            "git commit -m 'x\ndispatch берёт замок'")):
         sid = f"mention-{os.getpid()}-{i}"
         silent(f"упоминание: {c!r}", "Bash", {"command": c}, sid=sid)
-        nudges(f"после упоминания {c!r} правка напоминает", "Edit", {"file_path": "a.py"}, sid=sid)
+        denies(f"после упоминания {c!r} правку отклоняет", "Edit", {"file_path": "a.py"}, sid=sid)
     sid = f"heredoc-then-{os.getpid()}"
     silent("запуск после heredoc", "Bash", {"command": "cat > h.md <<E\nx\nE\ndispatch . DF-1 h.md"}, sid=sid)
     silent("после него правка молчит", "Edit", {"file_path": "a.py"}, sid=sid)
@@ -205,10 +302,10 @@ try:
         silent(f"не запись: {c}", "Bash", {"command": c})
     for c in ("sed -e 's/a/b/' -i a.py", "sed 's|a|b|' -i a.py", "python3 -c \"open('a.py','wb')\"",
               "python3 -c \"open('a.py','w+')\"", "python3 - <<E\nopen('a.py',\n 'w')\nE"):
-        nudges(f"запись: {c!r}", "Bash", {"command": c})
+        denies(f"запись: {c!r}", "Bash", {"command": c})
     for c in ('cat > "q.py" <<EOF', "echo x >> 'q.py'", 'echo x | tee "q.py"',
               f"cd {REPO}; echo x > q.py", f"cd {REPO}&& echo x > q.py"):
-        nudges(f"запись: {c}", "Bash", {"command": c})
+        denies(f"запись: {c}", "Bash", {"command": c})
     silent("нераскрытая переменная в цели", "Bash", {"command": "echo x > $NOPE_DF72/t.py"})
     for i, c in enumerate(("FOO=1 dispatch . DF-1 h.md", "nohup dispatch . DF-1 h.md",
                            "timeout 600 dispatch . DF-1 h.md")):
@@ -232,7 +329,7 @@ try:
         out, err, rc = hook(None, None, raw=json.dumps(ev))
         mark(f"{what} — молча, код 0", rc == 0 and not out and not err,
              f"код {rc}, {out[:160]} {err[:160]}")
-    nudges("HOME не пишется — напоминание всё равно вышло", "Edit", {"file_path": "a.py"},
+    denies("HOME не пишется — отказ всё равно вышел", "Edit", {"file_path": "a.py"},
            env={"HOME": homefile})
     # фальшивый dispatch хук не запускает — только ищет: /bin/sh в PATH не нужен
     silent("git недоступен — молча, код 0", "Edit", {"file_path": "a.py"}, env={"PATH": NOGIT})

@@ -1,14 +1,26 @@
 #!/usr/bin/env python3
-"""Первая правка исходника без dispatch — напоминание отдать работу GLM (DF-72).
+"""Правка исходника без dispatch — отказ, пока сессия не назвала себя исполнителем (DF-89; DF-72).
 
 Канон derflow: реализацию полос B/C и разведку по коду делает GLM через
-`dispatch`, а сессия читает канон и правит сама. Правка исходника — единственный
-момент, когда передача ещё возможна: дальше понимание уже в контексте сессии.
+`dispatch`, а сессия читает канон и правит сама. Хук отклоняет КАЖДУЮ правку
+исходника, пока в сессии не выполнено одно из двух:
+
+- запускали `dispatch` — маркер ~/.claude/tmp/dispatch-nudge/<session_id> ставит
+  Bash-команда с `dispatch` в позиции команды (начало строки или после `;&|(`,
+  можно с путём); `command -v dispatch`, `grep dispatch`, `cat dispatch.py`
+  запуском не считаются;
+- в transcript_path есть видимый текст ассистента (блок "type":"text" записи
+  "type":"assistant") со строкой, начинающейся с `сам: полоса A`, `сам: Dx`,
+  `сам: F` или `сам: исполнитель: нет` (регистр «сам» любой; отступ допустим,
+  маркер списка и цитата — нет). Найденная строка ставит тот же маркер.
+  Thinking, tool_use, tool_result, сообщения пользователя и записи субагентов
+  не считаются; «понимание уже в контексте» — не основание.
 
 PreToolUse Bash|Write|Edit|NotebookEdit, формат Claude Code: JSON на stdin,
-напоминание — stdout {"hookSpecificOutput": {"hookEventName": "PreToolUse",
-"additionalContext": …}}, код 0. Не deny и не ненулевой код никогда: на мусорном
-входе и любой своей ошибке молчит.
+отказ — stdout {"hookSpecificOutput": {"hookEventName": "PreToolUse",
+"permissionDecision": "deny", "permissionDecisionReason": …}}, код 0. Нет или
+не читается transcript_path — строки не найдено, отказ. Мусорный вход и любая
+своя ошибка — молча, код 0: сломанный сторож не имеет права остановить сессию.
 
 Правка исходника — Write/Edit/NotebookEdit по file_path/notebook_path либо
 Bash: `> f`, `>> f`, `tee [-a] f` (смотрим на цель), `sed -i`, `perl -i`,
@@ -16,21 +28,24 @@ Bash: `> f`, `>> f`, `tee [-a] f` (смотрим на цель), `sed -i`, `per
 годится любой путь исходника в команде). Относительные пути — от `cd <путь>`
 в начале команды, иначе от cwd. Исходник — расширение из EXT.
 
-Раз в сессию: маркер ~/.claude/tmp/dispatch-nudge/<session_id> ставится после
-напоминания и когда Bash-команда запускает `dispatch` в позиции команды (начало
-строки или после `;&|(`, можно с путём); `command -v dispatch`, `grep dispatch`,
-`cat dispatch.py` запуском не считаются.
+Тело heredoc, ушедшее в `cat`/`tee` (хендофф, сообщение коммита с `sed -i` и
+именами файлов), — данные, не запись; heredoc интерпретатору (`python3 - <<E`,
+`bash -s <<E`) — код, считается по-прежнему. Цель самого редиректа
+(`cat > o.py <<EOF`) считается.
 
-Молчит: путь в `backlog/`, `.claude/handoff/`, `.zstate/`, `/tmp/claude-*`,
-`scratchpad/`; файл вне git-репозитория; в корне репо CLAUDE.md со строкой
-«исполнитель: нет» (с начала строки, можно с маркером списка); `dispatch` не
-найден в PATH; субагент (agent_id).
+Молчит: маркер стоит; путь в `backlog/`, `.claude/handoff/`, `.zstate/`,
+`/tmp/claude-*`, `scratchpad/`; файл вне git-репозитория; в корне репо CLAUDE.md
+со строкой «исполнитель: нет» (с начала строки, можно с маркером списка);
+`dispatch` не найден в PATH; субагент (agent_id).
+
+Транскрипт бывает десятки мегабайт при таймауте 5 с: читается построчно, json
+разбирается только у строк с «сам:» (кириллица может быть экранирована, \\u0441).
 
 Не закрывает: запись из запущенной программы (`python3 gen.py`, make), `git apply`,
 `patch`, `cp`, `mv` и путь,
-целиком лежащий в переменной. Ложное срабатывание стоит одну строку раз за
-сессию: упоминание `sed -i` в коммит-сообщении рядом с путём исходника, чтение
-исходника с записью не-исходника через `open(…, 'w')`.
+целиком лежащий в переменной. Ложное срабатывание осталось на: упоминание `sed -i`
+в коммит-сообщении в одну строку рядом с путём исходника, чтение исходника с
+записью не-исходника через `open(…, 'w')`.
 Это упор против забывчивости, не сторож.
 """
 import json, os, re, shlex, shutil, subprocess, sys
@@ -47,9 +62,16 @@ TEE = re.compile(r"\btee\s+([^;&|\n]*)")
 WRITER = re.compile(r"\b(?:sed|perl)\b(?:'[^']*'|\"[^\"]*\"|[^;&|\n'\"])*?\s(?:--in-?place|-[a-zA-Z]*i)"
                     r"|\.(?:write_text|write_bytes)\s*\("
                     r"|\bopen\s*\((?:[^;()]|\([^()]*\)){0,200}?[,=]\s*['\"][wax][bt+]*['\"]")
-# текст heredoc и кавычек — не запуск команды
-HEREDOC = re.compile(r"(<<-?[ \t]*[\"']?(\w+)[^\n]*\n).*?^[ \t]*\2[ \t]*$", re.S | re.M)
+# текст heredoc и кавычек — не запуск команды; группа 1 — строка открытия целиком
+HEREDOC = re.compile(r"([^\n]*?<<-?[ \t]*[\"']?(\w+)[^\n]*\n).*?^[ \t]*\2[ \t]*$", re.S | re.M)
 QUOTED = re.compile(r"'[^']*'|\"[^\"]*\"")
+# интерпретатор читает heredoc — его тело код, а не данные
+INTERP = re.compile(r"(?:^|[;&|(\n])\s*(?:\w+=\S+\s+)*(?:[\w./-]+/)?"
+                    r"(?:python[\d.]*|node|deno|bun|perl|ruby|php|lua|(?:ba|z|da)?sh)(?:\s+-[\w.-]*)*\s*$")
+# строка-исключение: с начала строки (отступ — пробелы), без маркера списка и цитаты
+SAM = re.compile(r"^[ \t]*(?i:сам):[ \t]*(?:полоса[ \t]+A\b|Dx\b|F\b|исполнитель:[ \t]*нет\b)", re.M)
+# фильтр строк до json: «сам:» влоб или с экранированной кириллицей (\u0441 = с)
+SAM_RAW = re.compile(r"(?i)(?:с|\\u0441|\\u0421)(?:а|\\u0430|\\u0410)(?:м|\\u043c|\\u041c):")
 SRC_PATH = re.compile(r"(?<![\w.-])[\w./~$-]*\.(?:" + "|".join(EXT) + r")(?!\w)")
 QUIET_PATH = re.compile(r"/(?:backlog|\.zstate|\.claude/handoff|scratchpad)/"
                         r"|^/(?:private/)?tmp/claude-")
@@ -100,23 +122,55 @@ def touch(mark):
         os.makedirs(MARK_DIR, exist_ok=True)
         open(mark, "w").close()
     except OSError:
-        pass  # защёлка не встала — напоминание повторится, мешать сессии это не должно
+        pass  # защёлка не встала — отказ повторится, мешать сессии это не должно
 
 
-def nudge(mark, full):
+def deny(full):
     t = top(os.path.dirname(full))
     what = os.path.relpath(full, t) if t else full
     print(json.dumps({"hookSpecificOutput": {
         "hookEventName": "PreToolUse",
-        "additionalContext": (
-            f"⚠️ Первая правка исходника за сессию: {what}.\n"
-            "Дальше реализацию (полосы B/C) отдай GLM через "
-            "`dispatch <ворктри> <задача> <хендофф.md>`; разведку по коду — тем же dispatch, "
+        "permissionDecision": "deny",
+        "permissionDecisionReason": (
+            f"⛔ Правка исходника без dispatch: {what}.\n"
+            "Реализацию отдай GLM: `dispatch <ворктри> <задача> <хендофф.md>`; разведку — тем же, "
             "хендофф «только чтение».\n"
-            "Делаешь сам — назови одной строкой причину (полоса A/Dx, понимание уже в контексте, "
-            "в проекте «исполнитель: нет»).\n"
-            "Напоминание разовое.")}}, ensure_ascii=False))
-    touch(mark)
+            "Исключение — отдельной строкой в ответе, ровно одна из:\n"
+            "`сам: полоса A` · `сам: Dx` · `сам: F` · `сам: исполнитель: нет`\n"
+            "Каталог грязный (чужие правки) — закоммить своё или возьми отдельный ворктри.")}},
+        ensure_ascii=False))
+
+
+def said_self(path):
+    """Есть ли в transcript_path строка-исключение «сам: …» в видимом тексте ассистента."""
+    if not isinstance(path, str) or not path:
+        return False
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                if not SAM_RAW.search(line):
+                    continue  # без «сам:» строку не разбираем — транскрипт десятки мегабайт
+                try:
+                    r = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(r, dict) or r.get("type") != "assistant" or r.get("isSidechain"):
+                    continue
+                m = r.get("message")
+                c = m.get("content") if isinstance(m, dict) else None
+                if isinstance(c, list) and any(isinstance(b, dict) and b.get("type") == "text"
+                                               and isinstance(b.get("text"), str) and SAM.search(b["text"])
+                                               for b in c):
+                    return True
+    except OSError:
+        return False  # нет или не читается — строки не найдено
+    return False
+
+
+def without_data(cmd):
+    """Команда без тел heredoc-данных: их пишут cat/tee (хендофф, сообщение коммита).
+    Heredoc интерпретатору (`python3 - <<E`) — код, остаётся целиком."""
+    return HEREDOC.sub(lambda m: m.group(0) if INTERP.search(m.group(1).split("<<")[0]) else m.group(1), cmd)
 
 
 def tee_targets(cmd):
@@ -146,9 +200,10 @@ def run():
         if DISPATCH_RUN.search(QUOTED.sub("''", HEREDOC.sub(r"\1", cmd))):
             touch(mark)
             return
-        paths = [t for t in REDIRECT.findall(cmd) + tee_targets(cmd) if is_src(t)]
-        if WRITER.search(cmd):
-            paths += SRC_PATH.findall(cmd)
+        body = without_data(cmd)
+        paths = [t for t in REDIRECT.findall(body) + tee_targets(body) if is_src(t)]
+        if WRITER.search(body):
+            paths += SRC_PATH.findall(body)
         m = re.match(r"\s*cd\s+(\"[^\"]+\"|'[^']+'|[^\s;&|]+)", cmd)
         if m:  # `cd <путь>` в начале команды важнее cwd события: правка идёт из ворктри
             d = abspath(shlex.split(m.group(1))[0], cwd)
@@ -164,7 +219,10 @@ def run():
     for p in paths:
         full = abspath(p, base)
         if "$" not in full and not quiet(full):  # нераскрытая переменная — цель неизвестна
-            nudge(mark, full)
+            if said_self(ev.get("transcript_path")):
+                touch(mark)
+            else:
+                deny(full)
             return
 
 
