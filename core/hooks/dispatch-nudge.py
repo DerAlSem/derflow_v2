@@ -141,13 +141,17 @@ def deny(full):
         ensure_ascii=False))
 
 
-def said_self(path):
+def said_self(path, seen):
     """Есть ли в transcript_path строка-исключение «сам: …» в видимом тексте ассистента."""
     if not isinstance(path, str) or not path:
         return False
     try:
-        with open(path, encoding="utf-8", errors="replace") as f:
-            for line in f:
+        with open(path, "rb") as f:
+            f.seek(seen[0])
+            for raw in f:
+                if raw.endswith(b"\n"):
+                    seen[0] += len(raw)  # недописанную строку перечитаем
+                line = raw.decode("utf-8", "replace")
                 if not SAM_RAW.search(line):
                     continue  # без «сам:» строку не разбираем — транскрипт десятки мегабайт
                 try:
@@ -170,9 +174,10 @@ def said_self(path):
 def said_self_wait(path):
     """Claude Code пишет транскрипт асинхронно: текст того же ответа доезжает позже вызова хука
     (замер 01.01.2027) — перед отказом ждём и перечитываем."""
+    seen = [0]  # сколько уже прочитано: повторы берут только дописанное
     for delay in (0, 0.3, 0.7):
         time.sleep(delay)
-        if said_self(path):
+        if said_self(path, seen):
             return True
     return False
 
