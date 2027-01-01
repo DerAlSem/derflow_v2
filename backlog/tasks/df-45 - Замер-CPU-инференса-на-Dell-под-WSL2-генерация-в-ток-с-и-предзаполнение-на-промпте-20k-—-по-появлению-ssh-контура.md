@@ -6,6 +6,9 @@ title: >-
 status: Backlog
 assignee: []
 created_date: '2026-11-28T15:39:25Z'
+updated_date: '2027-01-01T09:00:46Z'
+field_updated_at:
+  content: '2027-01-01T09:00:46.784Z'
 labels: []
 dependencies: []
 ordinal: 46000
@@ -48,3 +51,9 @@ for a in dell dell-lan; do ssh -o BatchMode=yes -o ConnectTimeout=6 -o ServerAli
 - [ ] #2 Предзаполнение замерено: время до первого токена на промпте в 20 тыс. токенов; записано отдельной величиной, со средней скоростью генерации не сведено.
 - [ ] #3 В задаче записан вывод: годен ли Dell под WSL2 узлом исполнения для агентной сессии, которая платит предзаполнением на каждом ходе, — и на каких числах этот вывод стоит.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+01.01.2027: dell-lan отвечает, dell — таймаут. Core Ultra 7 165H, хост 64 ГБ, WSL2 видит 31 ГБ (.wslconfig нет). llama.cpp fda623a (CPU, GGML_NATIVE), llama-bench собран. Модели: Qwen4-35B-A3B Q4_K_M 35,2 ГБ, Qwen3-Coder-Next Q4_K_M 48,4 ГБ, ~/llm/models/q4km.gguf 38,6 ГБ — ни одна не помещается в 31 ГБ, замер не снят: ждёт решения о памяти WSL2.
+<!-- SECTION:NOTES:END -->
