@@ -48,7 +48,7 @@ Bash: `> f`, `>> f`, `tee [-a] f` (смотрим на цель), `sed -i`, `per
 записью не-исходника через `open(…, 'w')`.
 Это упор против забывчивости, не сторож.
 """
-import json, os, re, shlex, shutil, subprocess, sys
+import json, os, re, shlex, shutil, subprocess, sys, time
 
 MARK_DIR = os.path.expanduser("~/.claude/tmp/dispatch-nudge")
 EXT = ("py js mjs cjs ts tsx jsx vue svelte go rs rb php java kt swift c h cc cpp hpp "
@@ -167,6 +167,16 @@ def said_self(path):
     return False
 
 
+def said_self_wait(path):
+    """Claude Code пишет транскрипт асинхронно: текст того же ответа доезжает позже вызова хука
+    (замер 01.01.2027) — перед отказом ждём и перечитываем."""
+    for delay in (0, 0.3, 0.7):
+        time.sleep(delay)
+        if said_self(path):
+            return True
+    return False
+
+
 def without_data(cmd):
     """Команда без тел heredoc-данных: их пишут cat/tee (хендофф, сообщение коммита).
     Heredoc интерпретатору (`python3 - <<E`) — код, остаётся целиком."""
@@ -219,7 +229,7 @@ def run():
     for p in paths:
         full = abspath(p, base)
         if "$" not in full and not quiet(full):  # нераскрытая переменная — цель неизвестна
-            if said_self(ev.get("transcript_path")):
+            if said_self_wait(ev.get("transcript_path")):
                 touch(mark)
             else:
                 deny(full)

@@ -12,7 +12,7 @@ HOME, репозиторий и PATH — во временном каталог�
 повтора и строки «сам: …»; транскрипт — свой файл на пробу, где он нужен.
 GIT_* сессии, где идёт прогон, до хука не доезжают.
 """
-import json, os, shutil, subprocess, sys, tempfile, time
+import json, os, shutil, subprocess, sys, tempfile, threading, time
 
 SC = os.path.dirname(os.path.realpath(__file__))
 HOOK = os.environ.get("HOOK") or os.path.join(os.path.dirname(SC), "hooks", "dispatch-nudge.py")
@@ -191,6 +191,12 @@ try:
             ("с иной причиной", A(T("сам: понимание уже в контексте"))),
             ("в записи другого типа", {"type": "api-request-blob", "message": {"content": [T("сам: Dx")]}})):
         denies(f"строка «сам: …» {what} — не снимает", "Edit", {"file_path": "a.py"}, tp=tr(r))
+    late = tr()
+    t = threading.Timer(0.4, lambda: open(late, "a", encoding="utf-8").write(
+        json.dumps(A(T("сам: Dx")), ensure_ascii=False) + "\n"))
+    t.start()
+    silent("строка «сам: …» дописана после вызова хука — дожидается", "Edit", {"file_path": "a.py"}, tp=late)
+    t.join()
     for what, kw in (("нет", {}), ("файла нет", {"tp": os.path.join(TR, "nope.jsonl")}), ("не читается", {"tp": TR})):
         denies(f"transcript_path {what} — отказ", "Edit", {"file_path": "a.py"}, **kw)
     silent("мусорная строка перед «сам: …» не мешает", "Edit", {"file_path": "a.py"},
