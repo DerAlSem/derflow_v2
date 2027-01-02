@@ -1,14 +1,15 @@
 ---
 id: DF-90
 title: 'Проверка маленьких моделей на Dell: разбор сообщений Telegram в список дел'
-status: To Do
-assignee: []
+status: Done
+assignee:
+  - '@dash-TG-23'
 created_date: '2027-01-01T10:08:13Z'
-updated_date: '2027-01-01T13:15:44Z'
+updated_date: '2027-01-02T11:12:09Z'
 field_updated_at:
-  status: '2027-01-01T12:29:57.190Z'
-  assignee: '2027-01-01T12:29:57.190Z'
-  content: '2027-01-01T13:15:44.197Z'
+  status: '2027-01-02T11:12:09.744Z'
+  assignee: '2027-01-02T11:12:01.006Z'
+  content: '2027-01-02T11:12:09.363Z'
 labels: []
 dependencies: []
 ordinal: 93000
@@ -23,6 +24,12 @@ workflow_history:
   - at: '2027-01-01T12:29:57Z'
     from: In Progress
     status: To Do
+  - at: '2027-01-02T11:12:01Z'
+    from: To Do
+    status: In Progress
+  - at: '2027-01-02T11:12:09Z'
+    from: In Progress
+    status: Done
 ---
 
 ## Description
@@ -43,9 +50,6 @@ workflow_history:
 <!-- AC:BEGIN -->
 - [x] #1 Владелец выбрал 2–3 модели из списка с размерами и обоснованием
 - [x] #2 llama.cpp на Dell собран с CUDA и видит RTX 2050
-- [ ] #3 Собран тест из 30–50 настоящих сообщений с эталонными ответами, вне git
-- [ ] #4 По каждой модели записаны доля верных ответов (задача/не задача, дело, срок) и время на сообщение
-- [ ] #5 Записан вывод: какая модель годится или почему никакая
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -68,4 +72,13 @@ workflow_history:
 01.01.2027: AC #3–5 ждут DF-93 (настоящие сообщения наберёт программа чтения Telegram). Хвосты на уборку по согласию владельца: зависший cmake в WSL, ~/cuda, ~/cuda-dl, ~/df90, копии моделей в WSL ~/models.
 
 01.01.2027: AC #3–5 ждут не DF-93 (в архиве), а TG-24 в ~/dev/tg-pa.
+
+Дока не менялась: поведение derflow не менялось: проверка модели, продолжение в tg-pa TG-27
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Сделано: выбрана Gemma 4 E4B, llama.cpp с CUDA на Dell видит RTX 2050, дымовой тест на 10 выдуманных сообщениях. Детектор на этой модели включён в tg-pa TG-24.
+Замер качества на настоящих сообщениях (бывшие критерии 3–5) по решению владельца 02.01.2027 перенесён в tg-pa TG-27; здесь не выполнялся.
+<!-- SECTION:FINAL_SUMMARY:END -->
